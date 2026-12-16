@@ -13,7 +13,7 @@ Window {
     Binding { target: Theme; property: "u"; value: Math.max(0.4, Math.min(win.width / 1920, win.height / 1080)) }
 
     property string screen: "home"
-    property bool introDone: backend.skipIntro
+    property bool introDone: true
     property color accent: home.current && home.current.color ? home.current.color : "#4f7cff"
     Behavior on accent { ColorAnimation { duration: 500 } }
 
