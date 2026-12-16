@@ -73,7 +73,7 @@ for spec in /etc/sudoers.d/consoleos:440 /usr/local/bin/consoleos-session:755 /u
     sed -i "/^file_permissions=(/a\\  [\"${spec%%:*}\"]=\"0:0:${spec##*:}\"" "$PROFILE/profiledef.sh"
 done
 # Files that passed through Windows may have CRLF line endings, which breaks shell scripts and config files.
-grep -rIl $'\r' "$AIROOT/etc" "$AIROOT/usr/local/bin" "$AIROOT/opt/consoleos/launcher" 2>/dev/null | xargs -r sed -i 's/\r$//'
+find "$AIROOT/etc" "$AIROOT/usr/local/bin" "$AIROOT/opt/consoleos/launcher" -type f -exec sed -i 's/\r$//' {} +
 # list of system files the installer copies to the target disk
 (cd overlay/airootfs && find etc usr -type f | sort) > "$AIROOT/opt/consoleos/system-files.txt"
 
