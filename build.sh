@@ -41,8 +41,8 @@ $SUDO rm -rf "$PROFILE" "$WORK"
 mkdir -p build "$OUT"
 mkdir -p "$PROFILE"
 cp -a "$RELENG/." "$PROFILE/"
-set +x
 AIROOT="$PROFILE/airootfs"
+# Keep tracing enabled through profile customization to identify any failing command in CI.
 
 # --- branding -------------------------------------------------------------
 sed -i -e 's/^iso_name=.*/iso_name="consoleos"/' \
