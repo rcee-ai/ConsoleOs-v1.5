@@ -42,7 +42,7 @@ class KeyInjector(QObject):
         if not roots or key is None:
             return
         for kind in (QEvent.KeyPress, QEvent.KeyRelease):
-            QCoreApplication.sendEvent(roots[0], QKeyEvent(kind, key, Qt.NoModifier))
+            QCoreApplication.sendEvent(roots[-1], QKeyEvent(kind, key, Qt.NoModifier))
 
 
 def main():
