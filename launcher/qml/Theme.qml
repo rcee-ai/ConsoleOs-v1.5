@@ -20,5 +20,7 @@ QtObject {
     property FontLoader regular: FontLoader { source: Qt.resolvedUrl("../fonts/Barlow-Regular.ttf") }
     property FontLoader medium: FontLoader { source: Qt.resolvedUrl("../fonts/Barlow-Medium.ttf") }
     property FontLoader bold: FontLoader { source: Qt.resolvedUrl("../fonts/Barlow-Bold.ttf") }
-    readonly property string family: regular.status === FontLoader.Ready ? regular.name : "Noto Sans"
+    // Keep a known installed family available while the bundled face loads.
+    readonly property string family: regular.status === FontLoader.Ready && regular.name.length > 0
+                                    ? regular.name : "DejaVu Sans"
 }
