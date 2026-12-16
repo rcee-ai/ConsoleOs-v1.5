@@ -33,10 +33,15 @@ fi
 SUDO=""; [[ $EUID -ne 0 ]] && SUDO="sudo"
 
 echo "==> Assembling profile from archiso's releng template"
+# Print each operation so a failure in this stage is visible in CI logs.
+set -x
+printf 'Working directory: %s\\nRELENG: %s\\nPROFILE: %s\\n' "$PWD" "$RELENG" "$PROFILE"
+ls -ld "$RELENG" . build "$OUT" 2>&1 || true
 $SUDO rm -rf "$PROFILE" "$WORK"
-# Create the parent directory before copying the releng profile into build/profile.
 mkdir -p build "$OUT"
-cp -r "$RELENG" "$PROFILE"
+mkdir -p "$PROFILE"
+cp -a "$RELENG/." "$PROFILE/"
+set +x
 AIROOT="$PROFILE/airootfs"
 
 # --- branding -------------------------------------------------------------
