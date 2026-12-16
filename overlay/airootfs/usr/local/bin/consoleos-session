@@ -16,6 +16,8 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export WLR_NO_HARDWARE_CURSORS=1        # needed by several VM graphics adapters
 export WLR_LIBINPUT_NO_DEVICES=1        # start even if no keyboard/mouse is detected yet
 export WLR_RENDERER_ALLOW_SOFTWARE=1
+# Work around Mesa/OpenGL FBO readback bugs that can corrupt Qt Quick glyphs.
+export QML_USE_GLYPHCACHE_WORKAROUND=1
 export MESA_SHADER_CACHE_DIR="$HOME/.cache/mesa"
 export CONSOLEOS_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/consoleos-ready"
 
