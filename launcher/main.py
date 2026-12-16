@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QUrl, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, Qt, QUrl, Slot
 from PySide6.QtGui import QGuiApplication, QKeyEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow  # noqa: F401  (makes rootObjects() return QQuickWindow)
@@ -59,12 +59,36 @@ def main():
     app.setApplicationName("ConsoleOS")
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
-    backend = Backend(demo=args.demo, windowed=args.windowed, skip_intro=args.no_intro)
     engine = QQmlApplicationEngine()
-    engine.rootContext().setContextProperty("backend", backend)
-    engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
+    engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Splash.qml")))
     if not engine.rootObjects():
         sys.exit(1)
+    splash = engine.rootObjects()[0]
+    splash.setProperty("progress", 12)
+    splash.setProperty("status", "Starting Hexplay")
+
+    backend = Backend(demo=args.demo, windowed=args.windowed, skip_intro=args.no_intro)
+    splash.setProperty("progress", 48)
+    splash.setProperty("status", "Starting system services")
+
+    engine.rootContext().setContextProperty("backend", backend)
+    engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
+    roots = engine.rootObjects()
+    if len(roots) < 2:
+        sys.exit(1)
+    main_window = roots[-1]
+    main_window.setVisible(False)
+    splash.setProperty("progress", 82)
+    splash.setProperty("status", "Preparing interface")
+
+    # Switch only after the main window has been created. The short final hold
+    # lets the progress bar finish without pretending to report kernel boot progress.
+    def reveal_main_window():
+        splash.setProperty("progress", 100)
+        splash.setProperty("status", "Ready")
+        QTimer.singleShot(320, lambda: (splash.close(), main_window.setVisible(True)))
+
+    QTimer.singleShot(280, reveal_main_window)
 
     # Tell the session script the UI is really on screen (it falls back to software rendering otherwise).
     ready = os.environ.get("CONSOLEOS_READY_FILE")
@@ -79,7 +103,7 @@ def main():
                 except OSError:
                     pass
 
-        engine.rootObjects()[0].frameSwapped.connect(mark_ready)
+        main_window.frameSwapped.connect(mark_ready)
 
     pad = Gamepad()
     injector = KeyInjector(engine)
