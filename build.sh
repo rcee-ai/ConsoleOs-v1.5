@@ -34,6 +34,7 @@ SUDO=""; [[ $EUID -ne 0 ]] && SUDO="sudo"
 
 echo "==> Assembling profile from archiso's releng template"
 $SUDO rm -rf "$PROFILE" "$WORK"
+# Create the parent directory before copying the releng profile into build/profile.
 mkdir -p build "$OUT"
 cp -r "$RELENG" "$PROFILE"
 AIROOT="$PROFILE/airootfs"
