@@ -52,6 +52,9 @@ def main():
     ap.add_argument("--no-intro", action="store_true", help="skip the startup animation")
     args = ap.parse_args()
 
+    # Use the platform text rasterizer. This avoids broken/missing glyphs on older Intel/Mesa renderers.
+    QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
+
     app = QGuiApplication(sys.argv)
     app.setApplicationName("ConsoleOS")
     signal.signal(signal.SIGINT, signal.SIG_DFL)
