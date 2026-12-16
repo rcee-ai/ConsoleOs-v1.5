@@ -1,0 +1,63 @@
+# Builds the ConsoleOS ISO on GitHub. Save this file in your repo as:  .github/workflows/build-iso.yml
+# Run it: repo > Actions tab > "Build ConsoleOS ISO" > Run workflow. Download the ISO from the run's "Artifacts" section.
+name: Build ConsoleOS ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      steam:
+        description: "Include Steam (Big Picture), gamescope and 32-bit graphics libraries"
+        type: boolean
+        default: false
+      emulators:
+        description: "Include RetroArch and a few cores"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free up disk space (the build needs about 10 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker image prune --all --force >/dev/null || true
+          df -h / | tail -1
+
+      - name: Build the ISO inside an Arch Linux container
+        env:
+          FLAGS: ${{ inputs.steam && '--steam' || '' }} ${{ inputs.emulators && '--emulators' || '' }}
+        run: |
+          mkdir -p out
+          docker run --rm --privileged -e FLAGS \
+            -v "$PWD":/src:ro -v "$PWD/out":/out \
+            archlinux:latest bash -c '
+              set -euo pipefail
+              pacman-key --init && pacman-key --populate archlinux
+              pacman -Syu --noconfirm archiso
+              # find build.sh even if the project sits in a sub-folder of the repo
+              proj="$(dirname "$(find /src -maxdepth 3 -name build.sh -not -path "*/build/*" | head -n1)")"
+              cp -r "$proj" /work && cd /work
+              # undo Windows line endings in anything text-like
+              find . -type f \( -name "*.sh" -o -name "*.py" -o -name "*.qml" -o -name "*.conf" -o -name "*.txt" \
+                -o -name "*.json" -o -name "*.rules" -o -name qmldir -o -name "consoleos-*" \) -exec sed -i "s/\r$//" {} +
+              bash build.sh $FLAGS
+              cp out/*.iso /out/
+            '
+          ls -lh out
+
+      - name: Upload the ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: consoleos-iso
+          path: out/*.iso
+          compression-level: 0
+          retention-days: 14
