@@ -10,6 +10,7 @@ qt6-svg
 qt6-multimedia
 qt6-multimedia-ffmpeg
 noto-fonts
+fontconfig
 ttf-dejavu
 # Network, Bluetooth, audio
 networkmanager
