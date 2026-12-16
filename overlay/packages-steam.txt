@@ -1,0 +1,4 @@
+# Added by ./build.sh --steam (needs the [multilib] repo, which our pacman.conf enables)
+steam
+gamescope
+lib32-pipewire

@@ -1,0 +1,2 @@
+# The console user may run exactly one command as root: the system updater.
+console ALL=(root) NOPASSWD: /usr/local/bin/consoleos-update

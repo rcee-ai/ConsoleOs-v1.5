@@ -1,0 +1,72 @@
+import QtQuick
+
+// Small vector icons, drawn so we don't depend on any icon font.
+Canvas {
+    id: c
+    property string kind: "gear"
+    property color color: "white"
+    readonly property real lw: Math.max(2, width * 0.075)
+
+    onColorChanged: requestPaint()
+    onKindChanged: requestPaint()
+    onWidthChanged: requestPaint()
+
+    onPaint: {
+        var g = getContext("2d")
+        g.reset()
+        var cx = width / 2, cy = height / 2, r = Math.min(width, height) / 2 * 0.86
+        g.strokeStyle = color; g.fillStyle = color
+        g.lineWidth = lw; g.lineCap = "round"; g.lineJoin = "round"
+        var i, a
+        if (kind === "gear") {
+            g.beginPath(); g.arc(cx, cy, r * 0.58, 0, 2 * Math.PI); g.stroke()
+            g.beginPath(); g.arc(cx, cy, r * 0.22, 0, 2 * Math.PI); g.stroke()
+            g.lineWidth = lw * 2.1
+            for (i = 0; i < 8; i++) {
+                a = i * Math.PI / 4
+                g.beginPath()
+                g.moveTo(cx + Math.cos(a) * r * 0.78, cy + Math.sin(a) * r * 0.78)
+                g.lineTo(cx + Math.cos(a) * r * 0.97, cy + Math.sin(a) * r * 0.97)
+                g.stroke()
+            }
+        } else if (kind === "power") {
+            g.beginPath(); g.arc(cx, cy + r * 0.04, r * 0.7, -Math.PI / 2 + 0.62, -Math.PI / 2 + 2 * Math.PI - 0.62); g.stroke()
+            g.beginPath(); g.moveTo(cx, cy - r * 0.9); g.lineTo(cx, cy - r * 0.1); g.stroke()
+        } else if (kind === "wifi") {
+            var by = cy + r * 0.62
+            g.beginPath(); g.arc(cx, by, lw * 0.9, 0, 2 * Math.PI); g.fill()
+            for (i = 1; i <= 3; i++) {
+                g.beginPath(); g.arc(cx, by, r * 0.38 * i, -3 * Math.PI / 4, -Math.PI / 4); g.stroke()
+            }
+        } else if (kind === "bt") {
+            g.beginPath()
+            g.moveTo(cx - r * 0.42, cy - r * 0.36); g.lineTo(cx + r * 0.4, cy + r * 0.36)
+            g.lineTo(cx, cy + r * 0.78); g.lineTo(cx, cy - r * 0.78)
+            g.lineTo(cx + r * 0.4, cy - r * 0.36); g.lineTo(cx - r * 0.42, cy + r * 0.36)
+            g.stroke()
+        } else if (kind === "volume") {
+            g.beginPath()
+            g.moveTo(cx - r * 0.85, cy - r * 0.28); g.lineTo(cx - r * 0.45, cy - r * 0.28)
+            g.lineTo(cx - r * 0.02, cy - r * 0.68); g.lineTo(cx - r * 0.02, cy + r * 0.68)
+            g.lineTo(cx - r * 0.45, cy + r * 0.28); g.lineTo(cx - r * 0.85, cy + r * 0.28)
+            g.closePath(); g.fill()
+            g.beginPath(); g.arc(cx - r * 0.02, cy, r * 0.42, -Math.PI / 4, Math.PI / 4); g.stroke()
+            g.beginPath(); g.arc(cx - r * 0.02, cy, r * 0.78, -Math.PI / 4, Math.PI / 4); g.stroke()
+        } else if (kind === "info") {
+            g.beginPath(); g.arc(cx, cy, r * 0.9, 0, 2 * Math.PI); g.stroke()
+            g.beginPath(); g.arc(cx, cy - r * 0.42, lw * 0.8, 0, 2 * Math.PI); g.fill()
+            g.beginPath(); g.moveTo(cx, cy - r * 0.08); g.lineTo(cx, cy + r * 0.5); g.stroke()
+        } else if (kind === "disk") {
+            g.beginPath(); g.ellipse(cx - r * 0.75, cy - r * 0.85, r * 1.5, r * 0.6); g.stroke()
+            g.beginPath(); g.moveTo(cx - r * 0.75, cy - r * 0.55); g.lineTo(cx - r * 0.75, cy + r * 0.55)
+            g.moveTo(cx + r * 0.75, cy - r * 0.55); g.lineTo(cx + r * 0.75, cy + r * 0.55); g.stroke()
+            g.beginPath(); g.arc(cx, cy + r * 0.3, r * 0.75, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke()
+        } else if (kind === "plus") {
+            g.beginPath(); g.moveTo(cx, cy - r * 0.7); g.lineTo(cx, cy + r * 0.7)
+            g.moveTo(cx - r * 0.7, cy); g.lineTo(cx + r * 0.7, cy); g.stroke()
+        } else if (kind === "lock") {
+            g.fillRect(cx - r * 0.6, cy - r * 0.05, r * 1.2, r * 0.95)
+            g.beginPath(); g.arc(cx, cy - r * 0.05, r * 0.38, Math.PI, 2 * Math.PI); g.stroke()
+        }
+    }
+}

@@ -1,0 +1,178 @@
+# ConsoleOS
+
+A Linux-based, controller-first console operating system. It boots straight into a game launcher
+(no desktop, no login) the way SteamOS or Batocera do.
+
+```
+ power on -> bootloader -> Linux -> autologin -> cage (kiosk compositor) -> launcher UI
+```
+
+- **Launcher:** Python + Qt Quick (PySide6). Home rail of games, Settings (Wi-Fi, Bluetooth, volume, about),
+  power menu, on-screen keyboard, UI sounds, startup animation. The whole interface takes its colour
+  from the selected game.
+- **Controller input:** any SDL-mapped gamepad (Xbox, PlayStation, Switch Pro, 8BitDo...). Keyboard works too.
+- **Base:** Arch Linux, built into a bootable ISO with `archiso`.
+
+## 1. Build the ISO
+
+On Arch Linux:
+
+```bash
+sudo pacman -S archiso
+bash build.sh                 # base image
+bash build.sh --steam         # + Steam (Big Picture), gamescope, 32-bit graphics libraries
+bash build.sh --emulators     # + RetroArch and a few cores
+```
+
+On GitHub (no software to install): put this project at the root of a repository, save `github-workflow/build-iso.yml`
+as `.github/workflows/build-iso.yml`, then open the repo's **Actions** tab > *Build ConsoleOS ISO* > **Run workflow**
+(tick Steam / emulators if you want them). After about 20 to 40 minutes, download the ISO from the run's **Artifacts** section.
+
+On anything else with Docker (Ubuntu, Fedora, macOS, Windows with WSL2):
+
+```bash
+bash build-docker.sh [--steam] [--emulators]
+```
+
+The ISO lands in `out/consoleos-<date>-x86_64.iso`. The first build downloads about 1.5 GB.
+If a package name is rejected (Arch renames things now and then), remove or fix that line in
+`overlay/packages*.txt` and build again.
+
+## 2. Test it
+
+Virtual machine (QEMU, with 3D so Qt and Wayland are happy):
+
+```bash
+qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 4G \
+  -device virtio-vga-gl -display gtk,gl=on \
+  -cdrom out/consoleos-*.iso -boot d
+```
+
+VirtualBox: choose Linux > Arch Linux (64-bit), 4 GB RAM, graphics controller VMSVGA with 3D acceleration on, EFI on.
+
+Real hardware: write the ISO to a USB stick with Ventoy, Rufus (DD mode) or `sudo dd if=out/consoleos-*.iso of=/dev/sdX bs=4M status=progress`, then boot from it.
+
+## 3. Install it to a disk (needed to keep games)
+
+The ISO on its own is a live image: it forgets everything on reboot. To keep your games, install it:
+
+1. Boot the ISO. In a VM, first add a **virtual disk of 60 GB or more** (more room for games is better).
+2. Press **Ctrl+Alt+F2** (VirtualBox: Input > Keyboard > Insert Ctrl-Alt-F2) to get a text login.
+3. Log in as `root` (no password on the live image), then run:
+   ```
+   consoleos-install
+   ```
+4. Pick the disk, type its name to confirm, choose a root password. It downloads about 2 to 3 GB, so it needs internet
+   (a VM's network works automatically; for Wi-Fi run `nmtui` first).
+5. When it says Done: remove the ISO (VirtualBox: Devices > Optical Drives > Remove disk from virtual drive), then type `reboot`.
+
+**It erases the whole disk it installs to.** On a real PC use a spare drive, never the one that holds Windows.
+Try it in a VM with a fresh virtual disk first: the installer was written without being run on real hardware.
+
+## 4. Adding your Windows games from a flash drive
+
+1. Plug the flash drive into the machine (VirtualBox: Devices > USB, tick your drive; USB 2 and 3 need the free Extension Pack).
+2. In ConsoleOS: **Settings > Add games**, open the drive, choose a game, press A. It copies the folder to `~/Games`
+   on the console's disk and adds it to the home screen. NTFS, exFAT and FAT32 drives all work.
+3. Start it from the home screen. Windows games run through Wine. The **first launch of each game takes up to a minute**
+   while it sets itself up; the screen shows "Starting <game>".
+
+The launcher picks the game's `.exe` automatically (the biggest one that isn't an uninstaller or crash handler).
+If a game doesn't start, look at `~/.local/state/consoleos/session.log`.
+
+Hollow Knight, Neva and Rain World are all Unity games, which generally run well under Wine, but I couldn't test them here.
+If one runs badly, the upgrade path is Proton: install Steam (`--steam`), choose "Add a Non-Steam Game", and force Proton in its properties.
+
+## 5. What's tuned for memory, disks, security and Wi-Fi
+
+Linux already provides the core machinery (virtual memory, filesystems, the Wi-Fi stack, user permissions).
+ConsoleOS configures it for a game console:
+
+| Area | What's set up | Where |
+|---|---|---|
+| Memory | Swap lives in compressed RAM (zram, zstd, up to 4 GB): fast, no SSD wear. `earlyoom` kills the biggest memory hog (the game) before the system freezes, never the UI. Kernel memory settings tuned for zram and Windows games (`vm.max_map_count`). | `overlay/airootfs/etc/systemd/zram-generator.conf`, `etc/default/earlyoom`, `etc/sysctl.d/99-consoleos.conf` |
+| Disk | ext4 with `noatime`, weekly TRIM for SSDs (`fstrim.timer`), a **Storage** screen showing free space and per-game size, with removal (also deletes the game's Wine data). | installer, `StoragePanel.qml` |
+| Files | Games are copied to `~/Games` on the console's own disk; each game gets its own Wine prefix so games can't break each other. | `consoleos-wine`, `GamesPanel.qml` |
+| Security | Firewall blocks all inbound connections (nftables). No SSH server. The console user has no password and can only: manage Wi-Fi, mount USB drives, shut down or restart, and run the one update command. Kernel hardening (hidden kernel pointers and logs, BPF restrictions, anti-spoofing). Installer sets a root password. Updates from **Settings > About**. | `etc/nftables.conf`, `etc/polkit-1/rules.d/`, `etc/sudoers.d/`, `etc/sysctl.d/` |
+| Wi-Fi | Wi-Fi power saving off (no lag spikes), random MAC while scanning, country code set by the installer so 5 GHz and 6 GHz channels work, band shown per network, saved networks can be forgotten (X), clear message when there's no adapter. | `etc/NetworkManager/conf.d/`, installer, `WifiPanel.qml` |
+
+Not covered: full-disk encryption (it would stop unattended boot), Secure Boot, a partition editor, dual-boot.
+Windows games run in Wine, which is **not a sandbox**: only copy games you trust.
+Steam Remote Play streaming to this machine is blocked by the firewall until you add a rule in `etc/nftables.conf`.
+
+## 6. Try the UI without building anything
+
+On any desktop with Python 3.10+:
+
+```bash
+pip install PySide6 pygame
+python3 launcher/main.py --windowed --demo
+```
+
+`--windowed` never powers your machine off. `--demo` fills in sample games and fake Wi-Fi and Bluetooth.
+`--no-intro` skips the startup animation.
+
+## Controls
+
+| Controller | Keyboard | Does |
+|---|---|---|
+| D-pad / left stick | Arrow keys | Move |
+| A | Enter | Select |
+| B | Esc | Back |
+| X | X | Show password / mute |
+| Y | Y | Rescan / delete a character |
+| Start | Menu key | Power menu / Done |
+| LB, RB | Page Up, Page Down | Jump four tiles |
+
+
+## Adding games
+
+The home rail shows, in this order:
+
+1. Entries in `~/.config/consoleos/games.json` (the image ships with a Steam entry that appears once Steam is installed):
+   ```json
+   [
+     { "name": "Steam", "exec": "steam -gamepadui", "color": "#1b6aa5" },
+     { "name": "My Game", "exec": "/home/console/Games/mygame/run.sh", "icon": "/home/console/Games/mygame/icon.png" }
+   ]
+   ```
+2. Installed apps whose `.desktop` file lists the `Game` category (RetroArch, native Linux games...).
+3. `*.AppImage` files (marked executable) in `~/Games`.
+
+Entries whose program isn't installed are hidden.
+
+## Debugging
+
+- **Debug shell:** Ctrl+Alt+F2. The root account has no password on this development image, so
+  set one (or remove the root autologin template) before you ship it to anyone else.
+- **Log:** `~/.local/state/consoleos/session.log` (as user `console`).
+- **Self-healing startup:** the launcher signals when its first frame is on screen. If that doesn't happen within 30 seconds,
+  the session retries with software rendering (VMs start in software mode automatically). If that fails too, or the UI keeps
+  crashing right after start, it prints the last log lines on screen and opens a shell instead of leaving a black screen. Type `exit` to try again.
+- **Force a graphics mode:** put e.g. `export WLR_RENDERER=gles2` or `export WLR_RENDERER=pixman QT_QUICK_BACKEND=software`
+  in `/etc/consoleos/session.env` (as root on Ctrl+Alt+F2), then restart the UI.
+- A compositor that runs but never shows anything on the virtual screen can't be detected from inside; if the screen is black and the log
+  says the UI started, tell me which VM and graphics settings you use.
+
+## Layout
+
+```
+launcher/        the UI (main.py, backend.py, gamepad.py, library.py, qml/)
+sounds/          UI sounds (tools/make_sounds.py regenerates them)
+overlay/         files copied into the image: kiosk user, autologin, session script, installer (consoleos-install),
+                 Windows game launcher (consoleos-wine), package lists
+build.sh         assembles an archiso profile from the stock "releng" template + overlay, runs mkarchiso
+build-docker.sh  same, inside an Arch container
+```
+
+Rename the system in `launcher/qml/Theme.qml` (`osName`) and `iso_name` in `build.sh`.
+
+## Limits of this first version
+
+- Run from the ISO without installing, it's a live image: it forgets Wi-Fi passwords and copied games on reboot. Install it to a disk (section 3).
+- The installer wipes a whole disk and has no dual-boot option yet.
+- Proprietary NVIDIA drivers aren't included (open-source drivers are). See the comment in `overlay/packages.txt`.
+- Not tested on real hardware or in an actual archiso build from this environment. The UI itself was run and screenshotted headless;
+  the installer, Wine launcher and USB mounting were written but never run.
+
+The Barlow font (SIL Open Font License) is bundled in `launcher/fonts`.

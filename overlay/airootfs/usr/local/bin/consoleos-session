@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Runs on tty1 after autologin: kiosk compositor (cage) + the launcher.
+#
+# Self-healing:
+#   1. The launcher writes a "ready" file once its first frame is on screen.
+#   2. If that doesn't happen in time, the session retries with software rendering.
+#   3. If that fails too (or the UI keeps crashing), it prints the error log on screen
+#      instead of leaving a black screen, and opens a shell. Type 'exit' to try again.
+#
+# Log: ~/.local/state/consoleos/session.log     Debug shell: Ctrl+Alt+F2
+# Overrides: /etc/consoleos/session.env  (e.g.  export WLR_RENDERER=gles2)
+
+export XDG_SESSION_TYPE=wayland
+export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export WLR_NO_HARDWARE_CURSORS=1        # needed by several VM graphics adapters
+export WLR_LIBINPUT_NO_DEVICES=1        # start even if no keyboard/mouse is detected yet
+export WLR_RENDERER_ALLOW_SOFTWARE=1
+export MESA_SHADER_CACHE_DIR="$HOME/.cache/mesa"
+export CONSOLEOS_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/consoleos-ready"
+
+LOG="$HOME/.local/state/consoleos/session.log"
+READY_TIMEOUT="${CONSOLEOS_READY_TIMEOUT:-30}"     # seconds to wait for the UI to appear
+mkdir -p "$(dirname "$LOG")" "$HOME/Games"
+log() { echo "$(date '+%F %T') [session] $*" >>"$LOG"; }
+
+software=0
+systemd-detect-virt --quiet && software=1          # virtual machines rarely have usable 3D graphics
+failures=0
+
+diagnostics() {
+    clear
+    echo "The ConsoleOS interface could not start."
+    echo "Last log lines (full log: $LOG):"
+    echo
+    tail -n 25 "$LOG"
+    echo
+    echo "Type 'exit' to try again."
+    bash --noprofile --norc -i
+    failures=0
+}
+
+while true; do
+    rm -f "$CONSOLEOS_READY_FILE"
+    if (( software )); then
+        export WLR_RENDERER=pixman QT_QUICK_BACKEND=software
+    else
+        unset WLR_RENDERER QT_QUICK_BACKEND
+    fi
+    [ -f /etc/consoleos/session.env ] && . /etc/consoleos/session.env
+    log "starting: virt=$(systemd-detect-virt) renderer=${WLR_RENDERER:-auto} qt=${QT_QUICK_BACKEND:-auto}"
+
+    started=$SECONDS
+    cage -d -s -- python3 /opt/consoleos/launcher/main.py >>"$LOG" 2>&1 &
+    pid=$!
+
+    waited=0
+    while [ ! -f "$CONSOLEOS_READY_FILE" ] && kill -0 "$pid" 2>/dev/null && (( waited < READY_TIMEOUT * 2 )); do
+        sleep 0.5
+        waited=$((waited + 1))
+    done
+
+    if [ -f "$CONSOLEOS_READY_FILE" ]; then
+        wait "$pid"
+        if (( SECONDS - started < 5 )); then failures=$((failures + 1)); else failures=0; fi
+        (( failures >= 3 )) && { log "UI keeps crashing right after start"; diagnostics; }
+    else
+        if kill -0 "$pid" 2>/dev/null; then
+            log "UI did not appear within ${READY_TIMEOUT}s; stopping it"
+            kill "$pid" 2>/dev/null; sleep 1; kill -9 "$pid" 2>/dev/null
+        else
+            log "cage/launcher exited before the UI appeared"
+        fi
+        wait "$pid" 2>/dev/null
+        failures=$((failures + 1))
+        if (( software == 0 )); then
+            software=1
+            log "retrying with software rendering"
+            continue
+        fi
+        (( failures >= 2 )) && diagnostics
+    fi
+    sleep 1
+done

@@ -1,0 +1,58 @@
+# Packages added on top of the stock archiso "releng" list.
+# Console UI
+cage
+xorg-xwayland
+pyside6
+python-pygame
+qt6-declarative
+qt6-wayland
+qt6-svg
+qt6-multimedia
+qt6-multimedia-ffmpeg
+noto-fonts
+ttf-dejavu
+# Network, Bluetooth, audio
+networkmanager
+polkit
+bluez
+bluez-utils
+pipewire
+pipewire-alsa
+pipewire-pulse
+wireplumber
+alsa-utils
+# Graphics (open-source drivers). For NVIDIA's proprietary driver, add: nvidia-open nvidia-utils
+mesa
+vulkan-icd-loader
+vulkan-radeon
+vulkan-intel
+intel-media-driver
+mesa-utils
+vulkan-tools
+sof-firmware
+# Windows games (Wine) and importing them from USB drives
+wine
+wine-mono
+rsync
+udisks2
+ntfs-3g
+exfatprogs
+dosfstools
+# Installer to internal disks
+gptfdisk
+arch-install-scripts
+grub
+efibootmgr
+nano
+# 32-bit graphics (Wine and Steam)
+lib32-mesa
+lib32-vulkan-radeon
+lib32-vulkan-intel
+lib32-vulkan-icd-loader
+# Reliability, security and Wi-Fi
+zram-generator
+earlyoom
+nftables
+sudo
+wireless-regdb
+iw

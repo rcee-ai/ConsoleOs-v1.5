@@ -1,0 +1,2 @@
+# Kills the biggest memory hog (normally the game) before the system freezes, and never the UI or system services.
+EARLYOOM_ARGS=-r 3600 -m 4 -s 8 --avoid (^|/)(cage|systemd|pipewire|wireplumber|NetworkManager|python3)$

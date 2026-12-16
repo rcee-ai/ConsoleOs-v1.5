@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Installs ConsoleOS onto a whole disk. Run as root from the live ISO:
+#   Ctrl+Alt+F2, log in as root (no password), then: consoleos-install
+# ERASES the chosen disk completely. Needs internet (it downloads the packages).
+set -euo pipefail
+
+[[ $EUID -eq 0 ]] || { echo "Run as root."; exit 1; }
+PKGLIST=/opt/consoleos/install-packages.txt
+[[ -f $PKGLIST ]] || { echo "Missing $PKGLIST. Run this from the ConsoleOS live ISO."; exit 1; }
+MNT=/mnt/consoleos-target
+UEFI=0; [[ -d /sys/firmware/efi ]] && UEFI=1
+
+cleanup() { umount -R "$MNT" 2>/dev/null || true; }
+trap cleanup EXIT
+
+echo "== ConsoleOS installer =="
+echo "Boot mode: $([[ $UEFI == 1 ]] && echo UEFI || echo 'BIOS (legacy)')"
+
+# --- internet -------------------------------------------------------------
+echo "Checking internet..."
+if ! curl -fsI --max-time 8 https://geo.mirror.pkgbuild.com >/dev/null; then
+    echo "No internet. Connect first (wired works automatically; for Wi-Fi run: nmtui), then run this again."
+    exit 1
+fi
+echo "Waiting for the package keyring to be ready..."
+for _ in $(seq 1 90); do systemctl is-active --quiet pacman-init.service && break; sleep 1; done
+
+# --- choose a disk (never the USB stick we booted from) ---------------------
+boot_src="$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
+boot_disk=""; [[ -n $boot_src ]] && boot_disk="/dev/$(lsblk -no PKNAME "$boot_src" 2>/dev/null | head -n1)"
+mapfile -t disks < <(lsblk -dpno NAME,TYPE | awk '$2=="disk"{print $1}' | grep -v '^/dev/zram' | grep -vx "$boot_disk" || true)
+((${#disks[@]})) || { echo "No installable disks found."; exit 1; }
+echo
+echo "Disks:"
+for i in "${!disks[@]}"; do
+    printf '  %d) %s\n' "$((i+1))" "$(lsblk -dpno NAME,SIZE,MODEL "${disks[$i]}")"
+done
+read -rp "Install on which disk number? " n
+[[ $n =~ ^[0-9]+$ ]] && ((n>=1 && n<=${#disks[@]})) || { echo "Invalid choice."; exit 1; }
+DISK="${disks[$((n-1))]}"
+echo
+lsblk "$DISK"
+echo
+echo "EVERYTHING on $DISK will be erased (including any Windows or other system on it)."
+read -rp "Type the disk name ($DISK) to confirm: " ans
+[[ $ans == "$DISK" ]] || { echo "Cancelled."; exit 1; }
+
+read -rp "Set a root password for the debug shell: " -s ROOTPW; echo
+[[ -n $ROOTPW ]] || { echo "Password can't be empty."; exit 1; }
+
+read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip): " CC
+CC="${CC^^}"; [[ -z $CC || $CC =~ ^[A-Z]{2}$ ]] || { echo "Country code must be 2 letters."; exit 1; }
+
+# --- partition + format -----------------------------------------------------
+p=""; [[ $DISK == *[0-9] ]] && p="p"
+echo "== Partitioning $DISK"
+umount -R "$MNT" 2>/dev/null || true
+wipefs -af "$DISK" >/dev/null
+sgdisk -Zo "$DISK" >/dev/null
+if ((UEFI)); then
+    sgdisk -n1:0:+512M -t1:EF00 -c1:ConsoleOS-EFI "$DISK" >/dev/null
+    sgdisk -n2:0:0     -t2:8300 -c2:ConsoleOS     "$DISK" >/dev/null
+    EFI="${DISK}${p}1"; ROOT="${DISK}${p}2"
+else
+    sgdisk -n1:0:+1M   -t1:EF02 -c1:biosboot "$DISK" >/dev/null
+    sgdisk -n2:0:0     -t2:8300 -c2:ConsoleOS "$DISK" >/dev/null
+    ROOT="${DISK}${p}2"
+fi
+partprobe "$DISK"; sleep 2; udevadm settle
+((UEFI)) && mkfs.fat -F32 -n CONSOLEEFI "$EFI" >/dev/null
+mkfs.ext4 -F -L consoleos "$ROOT" >/dev/null
+mkdir -p "$MNT"
+mount "$ROOT" "$MNT"
+if ((UEFI)); then mkdir -p "$MNT/boot"; mount "$EFI" "$MNT/boot"; fi
+
+# --- install packages ---------------------------------------------------------
+echo "== Downloading and installing packages (this takes a while)"
+mapfile -t PKGS < "$PKGLIST"
+pacstrap -C /opt/consoleos/pacman.conf -K "$MNT" "${PKGS[@]}"
+cp /opt/consoleos/pacman.conf "$MNT/etc/pacman.conf"
+cp /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
+genfstab -U "$MNT" >> "$MNT/etc/fstab"
+sed -i 's/\brelatime\b/noatime/' "$MNT/etc/fstab"     # fewer writes, faster, easier on SSDs
+
+# --- ConsoleOS files (the same ones the live ISO uses) ------------------------
+echo "== Installing the console UI"
+cp -a /opt/consoleos "$MNT/opt/"
+rm -f "$MNT/opt/consoleos/install-packages.txt"
+while read -r f; do                              # every system file from the live image's overlay
+    mkdir -p "$MNT/$(dirname "$f")"
+    cp -a "/$f" "$MNT/$f"
+done < /opt/consoleos/system-files.txt
+rm -f "$MNT/opt/consoleos/system-files.txt"
+chmod 0440 "$MNT/etc/sudoers.d/consoleos"
+mkdir -p "$MNT/home/console"                    # ownership is fixed at boot (tmpfiles)
+
+# --- system settings ----------------------------------------------------------
+echo "== Configuring"
+arch-chroot "$MNT" ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$MNT/etc/locale.gen"
+arch-chroot "$MNT" locale-gen >/dev/null
+echo "LANG=en_US.UTF-8" > "$MNT/etc/locale.conf"
+echo "KEYMAP=us" > "$MNT/etc/vconsole.conf"
+echo "root:$ROOTPW" | arch-chroot "$MNT" chpasswd
+arch-chroot "$MNT" systemctl enable NetworkManager.service bluetooth.service earlyoom.service nftables.service fstrim.timer >/dev/null 2>&1
+[[ -n $CC ]] && echo "options cfg80211 ieee80211_regdom=$CC" > "$MNT/etc/modprobe.d/cfg80211.conf"
+arch-chroot "$MNT" systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1
+
+# --- bootloader ---------------------------------------------------------------
+echo "== Installing the bootloader"
+sed -i -e 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 vt.global_cursor_default=0"/' \
+       -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=2/' "$MNT/etc/default/grub"
+if ((UEFI)); then
+    arch-chroot "$MNT" grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=ConsoleOS --removable
+else
+    arch-chroot "$MNT" grub-install --target=i386-pc "$DISK"
+fi
+arch-chroot "$MNT" grub-mkconfig -o /boot/grub/grub.cfg
+
+sync
+echo
+echo "== Done. ConsoleOS is installed on $DISK."
+echo "Remove the USB stick / ISO, then type: reboot"

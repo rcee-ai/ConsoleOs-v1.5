@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs a Windows game: consoleos-wine /path/to/Game.exe
+# Each game folder gets its own Wine prefix so games can't break each other.
+# The first launch of a game takes up to a minute while its prefix is created.
+set -u
+exe="${1:?usage: consoleos-wine /path/to/game.exe}"; shift
+dir="$(dirname "$exe")"
+id="$(basename "$dir" | tr -c 'A-Za-z0-9\n' '_')"
+
+export WINEPREFIX="$HOME/.local/share/consoleos/prefixes/$id"
+export WINEDEBUG=-all
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"   # don't add desktop shortcuts
+mkdir -p "$WINEPREFIX"
+cd "$dir" || exit 1
+exec wine "$exe" "$@"

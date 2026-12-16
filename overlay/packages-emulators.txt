@@ -1,0 +1,6 @@
+# Added by ./build.sh --emulators
+retroarch
+libretro-snes9x
+libretro-mgba
+libretro-genesis-plus-gx
+libretro-nestopia

@@ -1,0 +1,596 @@
+"""Everything the QML UI needs from the system: games, Wi-Fi, Bluetooth, volume, power."""
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from PySide6.QtCore import (QCoreApplication, QObject, QProcess, QProcessEnvironment, QTimer,
+                            Property, Signal, Slot)
+
+import library
+
+SKIP_EXE = re.compile(r"(unins|crash|redist|vcredist|dxsetup|dotnet|setup|installer|helper|updater|launcher_)", re.I)
+GAMES_DIR = Path.home() / "Games"
+MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+SINK = "@DEFAULT_AUDIO_SINK@"
+
+DEMO_WIFI = [
+    {"ssid": "Living Room 5G", "signal": 88, "band": "5 GHz", "secure": True, "active": True, "known": True},
+    {"ssid": "Neighbour-2.4", "signal": 61, "band": "2.4 GHz", "secure": True, "active": False, "known": False},
+    {"ssid": "Cafe Guest", "signal": 40, "band": "2.4 GHz", "secure": False, "active": False, "known": False},
+]
+DEMO_DRIVES = [{"dev": "/dev/sdb1", "label": "FLASH DRIVE", "size": "64G", "fs": "exfat"}]
+DEMO_FOUND = [
+    {"name": "Hollow Knight", "path": "/demo/Hollow Knight", "exe": "hollow_knight.exe", "size": "9.1 GB"},
+    {"name": "Neva", "path": "/demo/Neva", "exe": "Neva.exe", "size": "3.4 GB"},
+    {"name": "Rain World", "path": "/demo/Rain World", "exe": "RainWorld.exe", "size": "6.8 GB"},
+]
+DEMO_STORAGE = {"total": "256.0 GB", "free": "198.4 GB", "usedPct": 23, "games": [
+    {"name": "Hollow Knight", "path": "/demo/hk", "size": "9.6 GB"},
+    {"name": "Neva", "path": "/demo/neva", "size": "3.9 GB"},
+    {"name": "Rain World", "path": "/demo/rw", "size": "7.3 GB"}]}
+DEMO_BT = [
+    {"mac": "AA:BB:CC:00:11:22", "name": "Wireless Controller", "paired": True, "connected": True},
+    {"mac": "AA:BB:CC:00:11:33", "name": "Pro Controller", "paired": False, "connected": False},
+    {"mac": "AA:BB:CC:00:11:44", "name": "Soundbar", "paired": True, "connected": False},
+]
+
+
+def run(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
+
+
+class Backend(QObject):
+    gamesChanged = Signal()
+    runningChanged = Signal()
+    statusChanged = Signal()
+    volumeChanged = Signal()
+    controllersChanged = Signal()
+    toast = Signal(str)
+    wifiScanned = Signal(list)
+    wifiResult = Signal(bool, str)
+    btScanned = Signal(list)
+    btResult = Signal(bool, str)
+    usbDrives = Signal(list)
+    usbGames = Signal(list)
+    importProgress = Signal(int)
+    importDone = Signal(bool, str)
+    storageScanned = Signal(dict)
+    storageResult = Signal(bool, str)
+    updateDone = Signal(bool, str)
+
+    def __init__(self, demo=False, windowed=False, skip_intro=False, parent=None):
+        super().__init__(parent)
+        self.demo, self.windowed, self.skip_intro = demo, windowed, skip_intro
+        self._games = []
+        self._proc = None
+        self._running_name = ""
+        self._t0 = 0.0
+        self._network = "Checking network"
+        self._battery, self._charging = -1, False
+        self._volume, self._muted = 50, False
+        self._controllers = 0
+        self.refreshGames()
+        self._read_volume()
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._poll_status)
+        self._timer.start(8000)
+        self._poll_status()
+
+    # ---- properties ---------------------------------------------------
+    games = Property(list, lambda s: s._games, notify=gamesChanged)
+    running = Property(bool, lambda s: s._proc is not None, notify=runningChanged)
+    runningName = Property(str, lambda s: s._running_name, notify=runningChanged)
+    network = Property(str, lambda s: s._network, notify=statusChanged)
+    battery = Property(int, lambda s: s._battery, notify=statusChanged)
+    charging = Property(bool, lambda s: s._charging, notify=statusChanged)
+    volume = Property(int, lambda s: s._volume, notify=volumeChanged)
+    muted = Property(bool, lambda s: s._muted, notify=volumeChanged)
+    controllers = Property(int, lambda s: s._controllers, notify=controllersChanged)
+    windowedMode = Property(bool, lambda s: s.windowed, constant=True)
+    skipIntro = Property(bool, lambda s: s.skip_intro, constant=True)
+
+    @Slot(int)
+    def setControllers(self, n):
+        self._controllers = n
+        self.controllersChanged.emit()
+
+    # ---- games --------------------------------------------------------
+    @Slot()
+    def refreshGames(self):
+        self._games = library.discover()
+        if self.demo and not self._games:
+            self._games = library.demo_games()
+        self.gamesChanged.emit()
+
+    @Slot(int)
+    def launch(self, gid):
+        if self._proc is not None or not 0 <= gid < len(self._games):
+            return
+        game = self._games[gid]
+        try:
+            argv = shlex.split(game["exec"])
+        except ValueError:
+            self.toast.emit(f"{game['name']} has a broken launch command")
+            return
+        proc = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        env.remove("SDL_VIDEODRIVER")
+        proc.setProcessEnvironment(env)
+        proc.setWorkingDirectory(str(Path.home()))
+        # Forward game output to our log; an unread pipe can stall chatty games.
+        proc.setProcessChannelMode(QProcess.ProcessChannelMode.ForwardedChannels)
+        proc.finished.connect(self._on_finished)
+        proc.errorOccurred.connect(self._on_error)
+        self._proc, self._running_name = proc, game["name"]
+        self._t0 = time.monotonic()
+        self.runningChanged.emit()
+        proc.start(argv[0], argv[1:])
+
+    def _end_game(self, message=""):
+        proc, self._proc = self._proc, None
+        if proc is not None:
+            proc.deleteLater()
+        self._running_name = ""
+        self.runningChanged.emit()
+        if message:
+            self.toast.emit(message)
+
+    def _on_finished(self, code, status):
+        name = self._running_name
+        quick = time.monotonic() - self._t0 < 3
+        bad = status == QProcess.ExitStatus.CrashExit or code != 0
+        self._end_game(f"{name} closed unexpectedly" if bad and quick else "")
+
+    def _on_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart and self._proc is not None:
+            self._end_game(f"Couldn't start {self._running_name}")
+
+    # ---- status -------------------------------------------------------
+    def _poll_status(self):
+        threading.Thread(target=self._refresh_status, daemon=True).start()
+
+    def _refresh_status(self):
+        net = "Offline"
+        if self.demo:
+            net = "Living Room 5G"
+        else:
+            _, out = run(["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"], 5)
+            for line in out.splitlines():
+                parts = line.split(":", 2)
+                if len(parts) == 3 and parts[1] == "connected":
+                    if parts[0] == "wifi":
+                        net = parts[2]
+                        break
+                    if parts[0] == "ethernet":
+                        net = "Wired"
+        batt, charging = -1, False
+        for bat in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+            try:
+                batt = int((bat / "capacity").read_text())
+                charging = (bat / "status").read_text().strip() in ("Charging", "Full")
+                break
+            except (OSError, ValueError):
+                pass
+        self._network, self._battery, self._charging = net, batt, charging
+        self.statusChanged.emit()
+
+    @Slot(result=list)
+    def systemInfo(self):
+        cpu = "Unknown"
+        mem = ""
+        try:
+            for line in Path("/proc/cpuinfo").read_text().splitlines():
+                if line.startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemTotal"):
+                    mem = f"{int(line.split()[1]) / 1048576:.1f} GB"
+                    break
+        except (OSError, ValueError, IndexError):
+            pass
+        pretty = "ConsoleOS"
+        try:
+            for line in Path("/etc/os-release").read_text().splitlines():
+                if line.startswith("PRETTY_NAME="):
+                    pretty = line.split("=", 1)[1].strip('"')
+        except OSError:
+            pass
+        return [
+            {"k": "System", "v": pretty},
+            {"k": "Kernel", "v": platform.release()},
+            {"k": "Processor", "v": cpu},
+            {"k": "Memory", "v": mem or "Unknown"},
+            {"k": "Games found", "v": str(len(self._games))},
+            {"k": "Game folder", "v": str(Path.home() / "Games")},
+        ]
+
+    # ---- Wi-Fi --------------------------------------------------------
+    @Slot()
+    def scanWifi(self):
+        if self.demo:
+            threading.Timer(0.8, lambda: self.wifiScanned.emit(DEMO_WIFI)).start()
+        else:
+            threading.Thread(target=self._scan_wifi, daemon=True).start()
+
+    def _scan_wifi(self):
+        _, out = run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,FREQ", "dev", "wifi", "list", "--rescan", "yes"], 25)
+        _, saved = run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"], 8)
+        known = {l.rsplit(":", 1)[0].replace("\\:", ":") for l in saved.splitlines() if l.endswith(":802-11-wireless")}
+        nets = {}
+        for line in out.splitlines():
+            parts = [p.replace("\\:", ":") for p in re.split(r"(?<!\\):", line)]
+            if len(parts) < 4 or not parts[1]:
+                continue
+            try:
+                sig = int(parts[2])
+            except ValueError:
+                sig = 0
+            try:
+                mhz = int(parts[4].split()[0]) if len(parts) > 4 else 0
+            except (ValueError, IndexError):
+                mhz = 0
+            band = "6 GHz" if mhz >= 5925 else "5 GHz" if mhz >= 4900 else "2.4 GHz" if mhz else ""
+            net = {"ssid": parts[1], "signal": sig, "secure": parts[3] not in ("", "--"), "band": band,
+                   "active": parts[0].strip() == "*", "known": parts[1] in known}
+            old = nets.get(parts[1])
+            if old is None or net["active"] or (not old["active"] and sig > old["signal"]):
+                nets[parts[1]] = net
+        self.wifiScanned.emit(sorted(nets.values(), key=lambda n: (not n["active"], -n["signal"])))
+        if not nets:
+            _, devs = run(["nmcli", "-t", "-f", "TYPE", "device"], 5)
+            if "wifi" not in devs:
+                self.wifiResult.emit(False, "No Wi-Fi adapter found. Use a network cable or a USB Wi-Fi adapter.")
+
+    @Slot(str, str)
+    def connectWifi(self, ssid, password):
+        if self.demo:
+            threading.Timer(1.0, lambda: self.wifiResult.emit(True, f"Connected to {ssid}")).start()
+            return
+        threading.Thread(target=self._connect_wifi, args=(ssid, password), daemon=True).start()
+
+    def _connect_wifi(self, ssid, password):
+        cmd = ["nmcli", "--wait", "30", "dev", "wifi", "connect", ssid]
+        if password:
+            cmd += ["password", password]
+        rc, out = run(cmd, 45)
+        if rc == 0:
+            self.wifiResult.emit(True, f"Connected to {ssid}")
+        else:
+            if password:  # drop the half-made profile so the next try starts clean
+                run(["nmcli", "connection", "delete", "id", ssid], 8)
+            hint = "Couldn't connect. Check the password and try again." \
+                if ("Secrets" in out or "password" in out.lower()) else "Couldn't connect to that network."
+            self.wifiResult.emit(False, hint)
+        self._refresh_status()
+
+    @Slot(str)
+    def forgetWifi(self, ssid):
+        if self.demo:
+            threading.Timer(0.5, lambda: self.wifiResult.emit(True, f"Forgot {ssid}")).start()
+            return
+        def work():
+            rc, _ = run(["nmcli", "connection", "delete", "id", ssid], 10)
+            self.wifiResult.emit(rc == 0, f"Forgot {ssid}" if rc == 0 else "Couldn't forget that network.")
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---- Bluetooth ----------------------------------------------------
+    @Slot()
+    def scanBluetooth(self):
+        if self.demo:
+            threading.Timer(0.8, lambda: self.btScanned.emit(DEMO_BT)).start()
+        else:
+            threading.Thread(target=self._bt_scan, daemon=True).start()
+
+    def _bt_scan(self):
+        run(["sh", "-c", "{ printf 'power on\\nscan on\\n'; sleep 8; printf 'scan off\\n'; } | bluetoothctl"], 25)
+        self._bt_publish()
+
+    def _bt_publish(self):
+        _, out = run(["bluetoothctl", "devices"], 8)
+        devices = []
+        for line in out.splitlines():
+            m = re.match(r"Device\s+(\S+)\s+(.+)", line)
+            if not m or not MAC_RE.match(m.group(1)):
+                continue
+            mac, name = m.group(1), m.group(2).strip()
+            if name.replace("-", ":").upper() == mac.upper():
+                continue  # unnamed beacon
+            _, info = run(["bluetoothctl", "info", mac], 5)
+            devices.append({"mac": mac, "name": name, "paired": "Paired: yes" in info,
+                            "connected": "Connected: yes" in info})
+        devices.sort(key=lambda d: (not d["connected"], not d["paired"], d["name"].lower()))
+        self.btScanned.emit(devices)
+
+    @Slot(str, bool, bool)
+    def toggleBluetooth(self, mac, paired, connected):
+        if not MAC_RE.match(mac):
+            return
+        if self.demo:
+            threading.Timer(1.0, lambda: self.btResult.emit(True, "Done")).start()
+            return
+        threading.Thread(target=self._bt_toggle, args=(mac, paired, connected), daemon=True).start()
+
+    def _bt_toggle(self, mac, paired, connected):
+        if connected:
+            run(["bluetoothctl", "disconnect", mac], 15)
+            self.btResult.emit(True, "Disconnected")
+        elif paired:
+            _, out = run(["bluetoothctl", "connect", mac], 20)
+            ok = "Connection successful" in out
+            self.btResult.emit(ok, "Connected" if ok else "Couldn't connect. Wake the device and try again.")
+        else:
+            script = (f"{{ printf 'power on\\nagent NoInputNoOutput\\ndefault-agent\\npair {mac}\\n'; sleep 12; "
+                      f"printf 'trust {mac}\\nconnect {mac}\\n'; sleep 6; }} | bluetoothctl")
+            _, out = run(["sh", "-c", script], 45)
+            ok = "Connection successful" in out
+            self.btResult.emit(ok, "Paired and connected" if ok else
+                               "Couldn't pair. Put the device in pairing mode and try again.")
+        self._bt_publish()
+
+    # ---- volume -------------------------------------------------------
+    def _read_volume(self):
+        if self.demo:
+            return
+        rc, out = run(["wpctl", "get-volume", SINK], 3)
+        m = re.search(r"Volume:\s*([0-9.]+)", out)
+        if rc == 0 and m:
+            self._volume = round(float(m.group(1)) * 100)
+            self._muted = "[MUTED]" in out
+
+    @Slot()
+    def refreshVolume(self):
+        self._read_volume()
+        self.volumeChanged.emit()
+
+    @Slot(int)
+    def setVolume(self, pct):
+        self._volume = max(0, min(100, pct))
+        self.volumeChanged.emit()
+        if not self.demo:
+            threading.Thread(target=run, args=(["wpctl", "set-volume", SINK, f"{self._volume}%"], 3), daemon=True).start()
+
+    @Slot()
+    def toggleMute(self):
+        self._muted = not self._muted
+        self.volumeChanged.emit()
+        if not self.demo:
+            threading.Thread(target=run, args=(["wpctl", "set-mute", SINK, "toggle"], 3), daemon=True).start()
+
+    # ---- power --------------------------------------------------------
+    @Slot(str)
+    def power(self, action):
+        if action == "ui":
+            QCoreApplication.quit()  # session script starts a fresh launcher
+        elif self.windowed or self.demo:
+            self.toast.emit(f"Test mode: would run '{action}'")
+        elif action in ("reboot", "poweroff"):
+            subprocess.Popen(["systemctl", action])
+
+    # ---- adding games from a USB drive ---------------------------------
+    @Slot()
+    def listDrives(self):
+        if self.demo:
+            threading.Timer(0.6, lambda: self.usbDrives.emit(DEMO_DRIVES)).start()
+        else:
+            threading.Thread(target=self._list_drives, daemon=True).start()
+
+    def _list_drives(self):
+        _, out = run(["lsblk", "-J", "-o", "PATH,LABEL,SIZE,FSTYPE,TYPE,HOTPLUG,MOUNTPOINT"], 8)
+        drives = []
+        try:
+            for disk in json.loads(out).get("blockdevices", []):
+                if disk.get("hotplug") not in (True, "1", 1):
+                    continue
+                for node in (disk.get("children") or [disk]):
+                    mp = node.get("mountpoint") or ""
+                    fs = node.get("fstype") or ""
+                    if fs and fs not in ("iso9660", "swap", "crypto_LUKS") and not mp.startswith("/run/archiso"):
+                        drives.append({"dev": node["path"], "label": node.get("label") or "Unnamed drive",
+                                       "size": node.get("size") or "", "fs": fs})
+        except (ValueError, TypeError, AttributeError, KeyError):
+            pass
+        self.usbDrives.emit(drives)
+
+    @Slot(str)
+    def scanDrive(self, dev):
+        if self.demo:
+            threading.Timer(1.0, lambda: self.usbGames.emit(DEMO_FOUND)).start()
+        else:
+            threading.Thread(target=self._scan_drive, args=(dev,), daemon=True).start()
+
+    def _mountpoint(self, dev):
+        _, out = run(["lsblk", "-no", "MOUNTPOINT", dev], 5)
+        return next((l.strip() for l in out.splitlines() if l.strip().startswith("/")), "")
+
+    def _scan_drive(self, dev):
+        if not re.fullmatch(r"/dev/[A-Za-z0-9]+", dev):
+            self.usbGames.emit([])
+            return
+        mount = self._mountpoint(dev)
+        if not mount:
+            run(["udisksctl", "mount", "-b", dev], 40)
+            mount = self._mountpoint(dev)
+        if not mount:
+            self.importDone.emit(False, "Couldn't open that drive.")
+            self.usbGames.emit([])
+            return
+        found = []
+        root = Path(mount)
+
+        def walk(d, depth):
+            try:
+                entries = sorted(d.iterdir())
+            except OSError:
+                return
+            exes = [e for e in entries if e.is_file() and e.suffix.lower() == ".exe" and not SKIP_EXE.search(e.name)]
+            if exes and d != root:
+                exe = max(exes, key=lambda e: e.stat().st_size)
+                size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
+                found.append({"name": d.name, "path": str(d), "exe": exe.name,
+                              "size": f"{size / 1e9:.1f} GB" if size >= 1e8 else f"{size / 1e6:.0f} MB"})
+                return  # don't list this game's sub-folders
+            if depth < 3:
+                for e in entries:
+                    if e.is_dir() and not e.name.startswith((".", "$", "System Volume")):
+                        walk(e, depth + 1)
+
+        walk(root, 0)
+        self.usbGames.emit(found)
+
+    @Slot(str)
+    def ejectDrive(self, dev):
+        if self.demo or not re.fullmatch(r"/dev/[A-Za-z0-9]+", dev):
+            return
+        threading.Thread(target=run, args=(["udisksctl", "unmount", "-b", dev], 20), daemon=True).start()
+
+    @Slot(str, str, str)
+    def importGame(self, src, exe, name):
+        if self.demo:
+            def fake():
+                for i in range(0, 101, 5):
+                    self.importProgress.emit(i)
+                    time.sleep(0.15)
+                self.importDone.emit(True, f"{name} is ready. Find it on the home screen.")
+            threading.Thread(target=fake, daemon=True).start()
+            return
+        threading.Thread(target=self._import_game, args=(src, exe, name), daemon=True).start()
+
+    def _import_game(self, src, exe, name):
+        srcp = Path(src)
+        safe = re.sub(r"[^A-Za-z0-9._ -]", "_", name).strip() or "game"
+        dest = GAMES_DIR / safe
+        try:
+            need = sum(f.stat().st_size for f in srcp.rglob("*") if f.is_file())
+            GAMES_DIR.mkdir(parents=True, exist_ok=True)
+            free = shutil.disk_usage(GAMES_DIR).free
+        except OSError as exc:
+            self.importDone.emit(False, f"Couldn't read the game folder: {exc}")
+            return
+        if need > free * 0.98:
+            self.importDone.emit(False, f"Not enough space: needs {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free. "
+                                        "Is ConsoleOS installed on a disk?")
+            return
+        self.importProgress.emit(0)
+        try:
+            proc = subprocess.Popen(["rsync", "-a", "--info=progress2", "--no-inc-recursive",
+                                     str(srcp) + "/", str(dest) + "/"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            buf = b""
+            while True:
+                chunk = proc.stdout.read(256)
+                if not chunk:
+                    break
+                buf = (buf + chunk)[-512:]
+                m = re.findall(rb"(\d+)%", buf)
+                if m:
+                    self.importProgress.emit(int(m[-1]))
+            ok = proc.wait() == 0
+        except OSError as exc:
+            self.importDone.emit(False, f"Copy failed: {exc}")
+            return
+        if not ok:
+            self.importDone.emit(False, "Copy failed. Check the drive and try again.")
+            return
+        command = f"consoleos-wine {shlex.quote(str(dest / exe))}"
+        if library.add_game(name, command):
+            self.refreshGames()
+            self.importDone.emit(True, f"{name} is ready. Find it on the home screen.")
+        else:
+            self.importDone.emit(False, "Copied, but couldn't add it to the game list.")
+
+    # ---- storage ------------------------------------------------------
+    @staticmethod
+    def _fmt(n):
+        return f"{n / 1e9:.1f} GB" if n >= 1e8 else f"{n / 1e6:.0f} MB"
+
+    @staticmethod
+    def _tree_size(path):
+        total = 0
+        for root, _, files in os.walk(path):
+            for f in files:
+                try:
+                    total += os.lstat(os.path.join(root, f)).st_size
+                except OSError:
+                    pass
+        return total
+
+    @staticmethod
+    def _prefix_for(folder):
+        # Same naming as /usr/local/bin/consoleos-wine
+        return Path.home() / ".local/share/consoleos/prefixes" / re.sub(r"[^A-Za-z0-9\n]", "_", folder.name)
+
+    @Slot()
+    def scanStorage(self):
+        if self.demo:
+            threading.Timer(0.5, lambda: self.storageScanned.emit(DEMO_STORAGE)).start()
+        else:
+            threading.Thread(target=self._scan_storage, daemon=True).start()
+
+    def _scan_storage(self):
+        GAMES_DIR.mkdir(parents=True, exist_ok=True)
+        usage = shutil.disk_usage(GAMES_DIR)
+        games = []
+        for d in sorted(p for p in GAMES_DIR.iterdir() if p.is_dir()):
+            size = self._tree_size(d) + self._tree_size(self._prefix_for(d))
+            games.append({"name": d.name, "path": str(d), "size": self._fmt(size)})
+        used = usage.total - usage.free
+        self.storageScanned.emit({"total": self._fmt(usage.total), "free": self._fmt(usage.free),
+                                  "usedPct": round(100 * used / max(1, usage.total)), "games": games})
+
+    @Slot(str)
+    def deleteGame(self, path):
+        if self.demo:
+            threading.Timer(0.8, lambda: self.storageResult.emit(True, "Removed (demo)")).start()
+            return
+        threading.Thread(target=self._delete_game, args=(path,), daemon=True).start()
+
+    def _delete_game(self, path):
+        p = Path(path)
+        try:
+            inside = p.resolve().parent == GAMES_DIR.resolve() and p.is_dir() and not p.is_symlink()
+        except OSError:
+            inside = False
+        if not inside:
+            self.storageResult.emit(False, "That folder can't be removed from here.")
+            return
+        if self._proc is not None:
+            self.storageResult.emit(False, "Close the running game first.")
+            return
+        try:
+            shutil.rmtree(p)
+            shutil.rmtree(self._prefix_for(p), ignore_errors=True)
+        except OSError as exc:
+            self.storageResult.emit(False, f"Couldn't remove it: {exc}")
+            return
+        library.remove_game(str(p))
+        self.refreshGames()
+        self.storageResult.emit(True, f"Removed {p.name}")
+
+    # ---- updates ------------------------------------------------------
+    @Slot()
+    def updateSystem(self):
+        if self.demo:
+            threading.Timer(1.5, lambda: self.updateDone.emit(True, "Everything is up to date (demo).")).start()
+        elif Path("/run/archiso").exists():
+            self.updateDone.emit(False, "This is the live image. Install ConsoleOS to a disk to get updates.")
+        else:
+            threading.Thread(target=self._update, daemon=True).start()
+
+    def _update(self):
+        rc, out = run(["sudo", "-n", "/usr/local/bin/consoleos-update"], 3600)
+        if rc == 0:
+            self.updateDone.emit(True, "Update finished. Restart the console to use it.")
+        else:
+            self.updateDone.emit(False, "Update failed. Check your internet connection and try again.")

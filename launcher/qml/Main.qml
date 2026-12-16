@@ -1,0 +1,150 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Shapes
+
+Window {
+    id: win
+    width: 1280; height: 720
+    visible: true
+    visibility: backend.windowedMode ? Window.Windowed : Window.FullScreen
+    color: "#05060a"
+    title: Theme.osName
+
+    Binding { target: Theme; property: "u"; value: Math.max(0.4, Math.min(win.width / 1920, win.height / 1080)) }
+
+    property string screen: "home"
+    property bool introDone: backend.skipIntro
+    property color accent: home.current && home.current.color ? home.current.color : "#4f7cff"
+    Behavior on accent { ColorAnimation { duration: 500 } }
+
+    readonly property var homeItems: backend.games.concat([
+        { name: "Settings", sub: "Wi-Fi, Bluetooth, volume", color: "#5d6cff", glyph: "gear", kind: "settings" },
+        { name: "Power", sub: "Restart or shut down", color: "#e0556a", glyph: "power", kind: "power" }
+    ])
+
+    function dispatch(k) {
+        if (!introDone || backend.running) return
+        if (power.visible) power.handleKey(k)
+        else if (screen === "settings") settings.handleKey(k)
+        else home.handleKey(k)
+    }
+
+    Item {
+        id: root
+        anchors.fill: parent
+        focus: true
+        Component.onCompleted: forceActiveFocus()
+        Keys.onPressed: (e) => { win.dispatch(e.key); e.accepted = true }
+
+        // The whole interface takes its colour from the selected title.
+        Rectangle {
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.darker(win.accent, 3.4) }
+                GradientStop { position: 0.6; color: Qt.darker(win.accent, 7.5) }
+                GradientStop { position: 1.0; color: "#04050a" }
+            }
+        }
+        Shape {
+            anchors.fill: parent
+            ShapePath {
+                strokeColor: "transparent"
+                startX: 0; startY: 0
+                fillGradient: RadialGradient {
+                    centerX: win.width * 0.5; centerY: win.height * 0.3
+                    centerRadius: win.height * 0.75
+                    focalX: centerX; focalY: centerY
+                    GradientStop { position: 0.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.34) }
+                    GradientStop { position: 1.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.0) }
+                }
+                PathLine { x: win.width; y: 0 }
+                PathLine { x: win.width; y: win.height }
+                PathLine { x: 0; y: win.height }
+                PathLine { x: 0; y: 0 }
+            }
+        }
+
+        HomeScreen {
+            id: home
+            anchors { fill: parent; topMargin: Theme.px(110); bottomMargin: Theme.px(110) }
+            items: win.homeItems
+            opacity: win.screen === "home" ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            onActivated: (item) => {
+                if (item.kind === "settings") { settings.reset(); win.screen = "settings" }
+                else if (item.kind === "power") power.open()
+                else backend.launch(item.gid)
+            }
+            onPowerRequested: power.open()
+        }
+        SettingsScreen {
+            id: settings
+            anchors { fill: parent; topMargin: Theme.px(130); bottomMargin: Theme.px(120) }
+            opacity: win.screen === "settings" ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            onClosed: win.screen = "home"
+        }
+
+        TopBar { anchors { left: parent.left; right: parent.right; top: parent.top } }
+        HintBar {
+            anchors { right: parent.right; rightMargin: Theme.px(80); bottom: parent.bottom; bottomMargin: Theme.px(36) }
+            hints: power.visible ? power.hints : (win.screen === "settings" ? settings.hints : home.hints)
+        }
+
+        PowerMenu { id: power; onChosen: (act) => backend.power(act) }
+
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(0.02, 0.02, 0.05, 0.9)
+            opacity: backend.running ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 200 } }
+            Text {
+                anchors.centerIn: parent
+                text: "Starting " + backend.runningName
+                font.family: Theme.family; font.pixelSize: Theme.px(52); font.bold: true
+                color: Theme.text
+            }
+        }
+
+        Toast {
+            id: toast
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.px(120) }
+        }
+
+        // Startup animation
+        Rectangle {
+            id: intro
+            anchors.fill: parent
+            color: "#05060a"
+            visible: !win.introDone
+            Text {
+                id: logo
+                anchors.centerIn: parent
+                text: Theme.osName
+                font.family: Theme.family; font.pixelSize: Theme.px(120); font.bold: true
+                color: Theme.text
+                opacity: 0
+                font.letterSpacing: Theme.px(4)
+            }
+            SequentialAnimation {
+                running: !win.introDone
+                PauseAnimation { duration: 300 }
+                ScriptAction { script: Sfx.startup() }
+                NumberAnimation { target: logo; property: "opacity"; to: 1; duration: 900; easing.type: Easing.OutCubic }
+                PauseAnimation { duration: 900 }
+                NumberAnimation { target: intro; property: "opacity"; to: 0; duration: 700 }
+                ScriptAction { script: win.introDone = true }
+            }
+        }
+
+        MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton; cursorShape: Qt.BlankCursor }
+    }
+
+    Connections {
+        target: backend
+        function onToast(msg) { toast.show(msg) }
+    }
+}

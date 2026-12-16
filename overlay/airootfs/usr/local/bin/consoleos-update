@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Updates the whole system. Always a full upgrade: Arch breaks if only some packages are updated.
+set -euo pipefail
+pacman -Sy --needed --noconfirm archlinux-keyring
+pacman -Su --noconfirm
+echo "Update finished."
