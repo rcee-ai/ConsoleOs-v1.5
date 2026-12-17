@@ -87,10 +87,18 @@ Window {
             onClosed: win.screen = "home"
         }
 
-        TopBar { anchors { left: parent.left; right: parent.right; top: parent.top } }
+        InstallerScreen {
+            id: installer
+            anchors { fill: parent; topMargin: Theme.px(130); bottomMargin: Theme.px(120) }
+            opacity: win.screen === "installer" ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            onClosed: win.screen = "home"
+        }
+\n        TopBar { anchors { left: parent.left; right: parent.right; top: parent.top } }
         HintBar {
             anchors { right: parent.right; rightMargin: Theme.px(80); bottom: parent.bottom; bottomMargin: Theme.px(36) }
-            hints: power.visible ? power.hints : (win.screen === "settings" ? settings.hints : home.hints)
+            hints: power.visible ? power.hints : (win.screen === "settings" ? settings.hints : win.screen === "installer" ? installer.hints : home.hints)
         }
 
         PowerMenu { id: power; onChosen: (act) => backend.power(act) }
