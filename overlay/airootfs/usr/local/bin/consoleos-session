@@ -13,23 +13,20 @@
 export XDG_SESSION_TYPE=wayland
 export QT_QPA_PLATFORM=wayland
 export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
-export WLR_NO_HARDWARE_CURSORS=1        # needed by several VM graphics adapters
-export WLR_LIBINPUT_NO_DEVICES=1        # start even if no keyboard/mouse is detected yet
+export WLR_NO_HARDWARE_CURSORS=1
+export WLR_LIBINPUT_NO_DEVICES=1
 export WLR_RENDERER_ALLOW_SOFTWARE=1
-# Render Qt Quick through its software scene graph. The Intel HD 4400/Mesa
-# hardware scene-graph path has been producing missing/corrupted QML text.
-# Keep Cage's compositor renderer independent of Qt's renderer.
 export QT_QUICK_BACKEND=software
 export MESA_SHADER_CACHE_DIR="$HOME/.cache/mesa"
 export CONSOLEOS_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/consoleos-ready"
 
 LOG="$HOME/.local/state/consoleos/session.log"
-READY_TIMEOUT="${CONSOLEOS_READY_TIMEOUT:-30}"     # seconds to wait for the UI to appear
+READY_TIMEOUT="${CONSOLEOS_READY_TIMEOUT:-30}"
 mkdir -p "$(dirname "$LOG")" "$HOME/Games"
 log() { echo "$(date '+%F %T') [session] $*" >>"$LOG"; }
 
 software=0
-systemd-detect-virt --quiet && software=1          # virtual machines rarely have usable 3D graphics
+systemd-detect-virt --quiet && software=1
 failures=0
 
 diagnostics() {
@@ -51,9 +48,12 @@ while true; do
     else
         unset WLR_RENDERER
     fi
-    # Do not unset QT_QUICK_BACKEND: QML text must use the software renderer.
     [ -f /etc/consoleos/session.env ] && . /etc/consoleos/session.env
+
     log "starting: virt=$(systemd-detect-virt) renderer=${WLR_RENDERER:-auto} qt=${QT_QUICK_BACKEND:-auto}"
+    log "fontconfig Noto Sans: $(fc-match 'Noto Sans' 2>&1 | head -n 1)"
+    log "fontconfig Liberation Sans: $(fc-match 'Liberation Sans' 2>&1 | head -n 1)"
+    log "fontconfig DejaVu Sans: $(fc-match 'DejaVu Sans' 2>&1 | head -n 1)"
 
     started=$SECONDS
     cage -d -s -- python3 /opt/consoleos/launcher/main.py >>"$LOG" 2>&1 &
