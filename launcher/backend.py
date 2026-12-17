@@ -200,15 +200,10 @@ class Backend(QObject):
                     break
         except (OSError, ValueError, IndexError):
             pass
-        pretty = "ConsoleOS"
-        try:
-            for line in Path("/etc/os-release").read_text().splitlines():
-                if line.startswith("PRETTY_NAME="):
-                    pretty = line.split("=", 1)[1].strip('"')
-        except OSError:
-            pass
         return [
-            {"k": "System", "v": pretty},
+            {"k": "System", "v": "Hexplay"},
+            {"k": "Manufacturer", "v": "RCEE Studios"},
+            {"k": "Base system", "v": "Arch Linux"},
             {"k": "Kernel", "v": platform.release()},
             {"k": "Processor", "v": cpu},
             {"k": "Memory", "v": mem or "Unknown"},
