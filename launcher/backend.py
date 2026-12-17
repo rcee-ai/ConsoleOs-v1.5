@@ -595,8 +595,8 @@ class Backend(QObject):
                 self.installerDisks.emit([])
                 return
             payload = json.loads(p.stdout)
-            self.installerDisks.emit(payload.get("disks", []))
             self.installerLog.emit(payload.get("boot_mode", "Boot mode detected"))
+            self.installerDisks.emit(payload.get("disks", []))
         except (OSError, subprocess.SubprocessError, ValueError) as exc:
             self.installerLog.emit(f"Could not inspect disks: {exc}")
             self.installerDisks.emit([])
