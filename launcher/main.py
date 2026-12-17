@@ -93,7 +93,7 @@ def main():
     def reveal_main_window():
         splash.setProperty("progress", 100)
         splash.setProperty("status", "Ready")
-        QTimer.singleShot(320, lambda: (splash.close(), main_window.setVisible(True)))
+        QTimer.singleShot(2500, lambda: (splash.close(), main_window.setVisible(True)))
 
     QTimer.singleShot(280, reveal_main_window)
 
