@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import (QCoreApplication, QObject, QProcess, QProcessEnvironment, QTimer,
-                            Property, Signal, Slot)
+                            Property, Signal, Slot, QUrl)
 
 import library
 
@@ -71,6 +71,7 @@ class Backend(QObject):
     installerDisks = Signal(list)
     installerDone = Signal(bool, str)
     installerLog = Signal(str)
+    appearanceChanged = Signal()
 
     def __init__(self, demo=False, windowed=False, skip_intro=False, parent=None):
         super().__init__(parent)
@@ -83,6 +84,12 @@ class Backend(QObject):
         self._battery, self._charging = -1, False
         self._volume, self._muted = 50, False
         self._controllers = 0
+        self._appearance_file = Path.home() / ".config/hexplay/appearance.json"
+        self._wallpaper_dir = Path.home() / ".local/share/hexplay/wallpapers"
+        self._wallpaper_preset = 0
+        self._wallpaper_source = ""
+        self._ui_scale = 1.0
+        self._load_appearance()
         self.refreshGames()
         self._read_volume()
         self._timer = QTimer(self)
@@ -100,9 +107,77 @@ class Backend(QObject):
     volume = Property(int, lambda s: s._volume, notify=volumeChanged)
     muted = Property(bool, lambda s: s._muted, notify=volumeChanged)
     controllers = Property(int, lambda s: s._controllers, notify=controllersChanged)
+    wallpaperPreset = Property(int, lambda s: s._wallpaper_preset, notify=appearanceChanged)
+    wallpaperSource = Property(str, lambda s: s._wallpaper_source, notify=appearanceChanged)
+    uiScale = Property(float, lambda s: s._ui_scale, notify=appearanceChanged)
     windowedMode = Property(bool, lambda s: s.windowed, constant=True)
     skipIntro = Property(bool, lambda s: s.skip_intro, constant=True)
     liveSession = Property(bool, lambda s: Path("/run/archiso").exists(), constant=True)
+
+    # ---- appearance / personalisation -------------------------------
+    def _load_appearance(self):
+        try:
+            data = json.loads(self._appearance_file.read_text(encoding="utf-8"))
+            self._wallpaper_preset = max(0, min(3, int(data.get("wallpaper_preset", 0))))
+            self._ui_scale = max(0.80, min(1.20, float(data.get("ui_scale", 1.0))))
+            saved = str(data.get("wallpaper_source", ""))
+            if saved and Path(saved).is_file():
+                self._wallpaper_source = QUrl.fromLocalFile(saved).toString()
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            pass
+
+    def _save_appearance(self):
+        try:
+            self._appearance_file.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "wallpaper_preset": self._wallpaper_preset,
+                "wallpaper_source": (QUrl(self._wallpaper_source).toLocalFile()
+                                     if self._wallpaper_source else ""),
+                "ui_scale": self._ui_scale,
+            }
+            temp = self._appearance_file.with_suffix(".tmp")
+            temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            os.replace(temp, self._appearance_file)
+        except OSError as exc:
+            self.toast.emit(f"Couldn't save appearance settings: {exc}")
+
+    @Slot(int)
+    def setWallpaperPreset(self, preset):
+        self._wallpaper_preset = max(0, min(3, int(preset)))
+        self._wallpaper_source = ""
+        self._save_appearance()
+        self.appearanceChanged.emit()
+        self.toast.emit("Default wallpaper applied")
+
+    @Slot(str)
+    def setCustomWallpaper(self, source):
+        try:
+            path = QUrl(source).toLocalFile() if source.startswith("file:") else source
+            src = Path(path).expanduser().resolve(strict=True)
+            if not src.is_file() or src.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                raise ValueError("Choose a PNG, JPG or WebP image.")
+            if src.stat().st_size > 25 * 1024 * 1024:
+                raise ValueError("Wallpaper must be 25 MB or smaller.")
+            self._wallpaper_dir.mkdir(parents=True, exist_ok=True)
+            dest = self._wallpaper_dir / ("custom" + src.suffix.lower())
+            shutil.copy2(src, dest)
+            self._wallpaper_source = QUrl.fromLocalFile(str(dest)).toString()
+            self._save_appearance()
+            self.appearanceChanged.emit()
+            self.toast.emit("Custom wallpaper applied")
+        except (OSError, ValueError) as exc:
+            self.toast.emit(f"Couldn't apply wallpaper: {exc}")
+
+    @Slot()
+    def resetWallpaper(self):
+        self.setWallpaperPreset(0)
+
+    @Slot(int)
+    def setUiScale(self, percent):
+        self._ui_scale = max(0.80, min(1.20, int(percent) / 100.0))
+        self._save_appearance()
+        self.appearanceChanged.emit()
+        self.toast.emit(f"Interface scale: {round(self._ui_scale * 100)}%")
 
     @Slot(int)
     def setControllers(self, n):
