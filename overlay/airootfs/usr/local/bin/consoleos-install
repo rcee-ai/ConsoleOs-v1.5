@@ -28,6 +28,11 @@ for _ in $(seq 1 90); do systemctl is-active --quiet pacman-init.service && brea
 # --- choose a disk (never the USB stick we booted from) ---------------------
 boot_src="$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
 boot_disk=""; [[ -n $boot_src ]] && boot_disk="/dev/$(lsblk -no PKNAME "$boot_src" 2>/dev/null | head -n1)"
+if [[ -z $boot_disk || ! -b $boot_disk ]]; then
+    echo "Cannot safely identify the USB/live boot disk. Refusing to show install targets."
+    echo "This protects the USB containing the running installer from being erased."
+    exit 1
+fi
 mapfile -t disks < <(lsblk -dpno NAME,TYPE | awk '$2=="disk"{print $1}' | grep -v '^/dev/zram' | grep -vx "$boot_disk" || true)
 ((${#disks[@]})) || { echo "No installable disks found."; exit 1; }
 echo
@@ -52,7 +57,7 @@ read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip
 CC="${CC^^}"; [[ -z $CC || $CC =~ ^[A-Z]{2}$ ]] || { echo "Country code must be 2 letters."; exit 1; }
 
 # --- preflight checks: do not touch the disk until every check passes -------
-for cmd in lsblk findmnt swapon wipefs sgdisk partprobe udevadm mkfs.ext4 pacstrap genfstab arch-chroot grub-install grub-mkconfig; do
+for cmd in lsblk findmnt swapon wipefs sgdisk partprobe udevadm blockdev mkfs.ext4 pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
 done
 if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
