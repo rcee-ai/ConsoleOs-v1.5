@@ -10,7 +10,7 @@ Window {
     color: "#05060a"
     title: Theme.osName
 
-    Binding { target: Theme; property: "u"; value: Math.max(0.4, Math.min(win.width / 1920, win.height / 1080)) }
+    Binding { target: Theme; property: "u"; value: Math.max(0.4, Math.min(win.width / 1920, win.height / 1080)) * backend.uiScale }
 
     property string screen: "home"
     property bool introDone: true
@@ -41,15 +41,35 @@ Window {
         Component.onCompleted: forceActiveFocus()
         Keys.onPressed: (e) => { win.dispatch(e.key); e.accepted = true }
 
-        // The whole interface takes its colour from the selected title.
+        // Built-in Hexplay backgrounds remain available offline.
+        readonly property var wallpaperTops: ["#10213d", "#12463f", "#54251f", "#393d49"]
+        readonly property var wallpaperBottoms: ["#050812", "#071018", "#10090d", "#08090d"]
+        Image {
+            anchors.fill: parent
+            source: backend.wallpaperSource
+            visible: backend.wallpaperSource !== ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: true
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: backend.wallpaperSource === ""
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: root.wallpaperTops[backend.wallpaperPreset] }
+                GradientStop { position: 0.62; color: Qt.darker(root.wallpaperTops[backend.wallpaperPreset], 2.0) }
+                GradientStop { position: 1.0; color: root.wallpaperBottoms[backend.wallpaperPreset] }
+            }
+        }
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.darker(win.accent, 3.4) }
-                GradientStop { position: 0.6; color: Qt.darker(win.accent, 7.5) }
-                GradientStop { position: 1.0; color: "#04050a" }
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, backend.wallpaperSource === "" ? 0.04 : 0.42) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.72) }
             }
         }
+        // The selected game contributes a restrained ambient accent over the wallpaper.
+        
         Shape {
             anchors.fill: parent
             ShapePath {
