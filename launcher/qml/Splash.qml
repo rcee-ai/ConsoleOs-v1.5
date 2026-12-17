@@ -45,10 +45,10 @@ Window {
             id: mark
             anchors.horizontalCenter: parent.horizontalCenter
             source: "../assets/hexplay-mark.svg"
-            sourceSize.width: 176
-            sourceSize.height: 176
-            width: 176
-            height: 176
+            sourceSize.width: 216
+            sourceSize.height: 216
+            width: 216
+            height: 216
             fillMode: Image.PreserveAspectFit
             smooth: true
             opacity: 0
@@ -74,7 +74,7 @@ Window {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "YOUR WORLD. YOUR PLAY."
+            text: "YOUR WORLD IN PLAY"
             color: "#777777"
             font.family: "Noto Sans"
             font.pixelSize: 10
