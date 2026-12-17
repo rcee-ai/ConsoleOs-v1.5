@@ -75,7 +75,10 @@ def main():
             raise RuntimeError("That disk is no longer eligible. Refresh the disk list.")
         # The legacy installer independently re-enumerates disks. Feed its exact
         # menu selection and typed confirmation, never a shell-expanded command.
-        all_disks = [x for x, t in (line.split() for line in call(["lsblk", "-dpno", "NAME,TYPE"]).stdout.splitlines()) if t == "disk" and x != boot_disk()]\n        if target not in all_disks: raise RuntimeError("Target disk changed during enumeration.")\n        index = all_disks.index(target) + 1
+        all_disks = [x for x, t in (line.split() for line in call(["lsblk", "-dpno", "NAME,TYPE"]).stdout.splitlines()) if t == "disk" and x != boot_disk()]
+        if target not in all_disks:
+            raise RuntimeError("Target disk changed during enumeration.")
+        index = all_disks.index(target) + 1
         generated_root_password = secrets.token_urlsafe(24)
         inputs = f"{index}\n{target}\n{generated_root_password}\n\n"
         LOG.parent.mkdir(parents=True, exist_ok=True)
