@@ -51,6 +51,34 @@ read -rp "Set a root password for the debug shell: " -s ROOTPW; echo
 read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip): " CC
 CC="${CC^^}"; [[ -z $CC || $CC =~ ^[A-Z]{2}$ ]] || { echo "Country code must be 2 letters."; exit 1; }
 
+# --- preflight checks: do not touch the disk until every check passes -------
+for cmd in lsblk findmnt swapon wipefs sgdisk partprobe udevadm mkfs.ext4 pacstrap genfstab arch-chroot grub-install grub-mkconfig; do
+    command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
+done
+if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
+    echo "Refusing to install: $DISK or one of its partitions is mounted."
+    echo "Unmount its partitions and run the installer again."
+    exit 1
+fi
+while read -r swapdev; do
+    [[ -n $swapdev ]] || continue
+    if lsblk -nrpo NAME "$DISK" | grep -Fxq "$swapdev"; then
+        echo "Refusing to install: $swapdev is active swap. Run swapoff first."
+        exit 1
+    fi
+done < <(swapon --noheadings --raw --output NAME 2>/dev/null || true)
+disk_bytes="$(blockdev --getsize64 "$DISK")"
+(( disk_bytes >= 32 * 1024 * 1024 * 1024 )) || { echo "Disk is smaller than the 32 GiB minimum."; exit 1; }
+
+mapfile -t PKGS < "$PKGLIST"
+(("${#PKGS[@]}" > 0)) || { echo "The installation package list is empty."; exit 1; }
+echo "Checking that all target packages are available before erasing anything..."
+if ! pacman -Sp --noconfirm -C /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
+    cat /tmp/hexplay-package-preflight.log
+    echo "Package preflight failed. The disk has NOT been modified."
+    exit 1
+fi
+
 # --- partition + format -----------------------------------------------------
 p=""; [[ $DISK == *[0-9] ]] && p="p"
 echo "== Partitioning $DISK"
@@ -75,7 +103,6 @@ if ((UEFI)); then mkdir -p "$MNT/boot"; mount "$EFI" "$MNT/boot"; fi
 
 # --- install packages ---------------------------------------------------------
 echo "== Downloading and installing packages (this takes a while)"
-mapfile -t PKGS < "$PKGLIST"
 pacstrap -C /opt/consoleos/pacman.conf -K "$MNT" "${PKGS[@]}"
 cp /opt/consoleos/pacman.conf "$MNT/etc/pacman.conf"
 cp /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
