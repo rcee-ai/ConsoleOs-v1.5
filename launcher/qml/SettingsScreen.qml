@@ -6,15 +6,17 @@ Item {
     property bool inPanel: false
     readonly property var sections: [
         { name: "Wi-Fi", glyph: "wifi" }, { name: "Bluetooth", glyph: "bt" },
-        { name: "Volume", glyph: "volume" }, { name: "Add games", glyph: "plus" }, { name: "Storage", glyph: "disk" }, { name: "About", glyph: "info" }
+        { name: "Display", glyph: "display" }, { name: "Personalisation", glyph: "image" },
+        { name: "Volume", glyph: "volume" }, { name: "Add games", glyph: "plus" },
+        { name: "Storage", glyph: "disk" }, { name: "About", glyph: "info" }
     ]
-    readonly property var panels: [wifi, bt, vol, games, storage, about]
+    readonly property var panels: [wifi, bt, display, wallpapers, vol, games, storage, about]
     readonly property var hints: kb.visible ? kb.hints
                                  : inPanel ? panels[section].hints
                                  : [{ b: "A", t: "Open" }, { b: "B", t: "Back" }]
     signal closed()
 
-    function reset() { inPanel = false; section = 0 }
+    function reset() { inPanel = false; section = 0; menu.positionViewAtIndex(0, ListView.Beginning) }
 
     function handleKey(k) {
         if (kb.visible) { kb.handleKey(k); return }
@@ -33,34 +35,51 @@ Item {
 
     Column {
         id: menu
-        anchors { left: parent.left; leftMargin: Theme.px(140); top: parent.top; topMargin: Theme.px(20) }
-        spacing: Theme.px(14)
+        anchors { left: parent.left; leftMargin: Theme.px(140); top: parent.top; topMargin: Theme.px(18); bottom: parent.bottom }
+        width: Theme.px(440)
+        spacing: Theme.px(10)
         Text {
             text: "Settings"
-            font.family: Theme.family; font.pixelSize: Theme.px(68); font.bold: true
+            font.family: Theme.family; font.pixelSize: Theme.px(58); font.bold: true
             color: Theme.text
-            bottomPadding: Theme.px(24)
+            bottomPadding: Theme.px(8)
         }
-        Repeater {
+        ListView {
+            id: sectionList
+            width: parent.width
+            height: parent.height - Theme.px(78)
+            clip: true
+            spacing: Theme.px(6)
             model: root.sections
+            currentIndex: root.section
+            highlightMoveDuration: 150
             delegate: Rectangle {
                 required property var modelData
                 required property int index
                 readonly property bool on: index === root.section
-                width: Theme.px(440); height: Theme.px(96); radius: Theme.px(20)
+                width: sectionList.width
+                height: Theme.px(72)
+                radius: Theme.px(16)
                 color: on ? (root.inPanel ? Theme.panelStrong : Qt.rgba(1, 1, 1, 0.95)) : "transparent"
                 Behavior on color { ColorAnimation { duration: 140 } }
                 Glyph {
-                    anchors { left: parent.left; leftMargin: Theme.px(30); verticalCenter: parent.verticalCenter }
-                    width: Theme.px(40); height: width
+                    anchors { left: parent.left; leftMargin: Theme.px(24); verticalCenter: parent.verticalCenter }
+                    width: Theme.px(32); height: width
                     kind: modelData.glyph
                     color: parent.on && !root.inPanel ? "#10121c" : Theme.text
                 }
                 Text {
-                    anchors { left: parent.left; leftMargin: Theme.px(96); verticalCenter: parent.verticalCenter }
+                    anchors { left: parent.left; leftMargin: Theme.px(78); verticalCenter: parent.verticalCenter }
                     text: modelData.name
-                    font.family: Theme.family; font.pixelSize: Theme.px(36); font.bold: parent.on
+                    font.family: Theme.family; font.pixelSize: Theme.px(27); font.bold: parent.on
                     color: parent.on && !root.inPanel ? "#10121c" : Theme.text
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        root.section = index
+                        if (!root.inPanel) { root.inPanel = true; root.panels[index].enter() }
+                    }
                 }
             }
         }
@@ -82,10 +101,12 @@ Item {
             WifiPanel { id: wifi; anchors.fill: parent; visible: root.section === 0
                 onPasswordNeeded: (ssid) => kb.open("Password for " + ssid, function (v) { wifi.connectTo(ssid, v) }) }
             BluetoothPanel { id: bt; anchors.fill: parent; visible: root.section === 1 }
-            VolumePanel { id: vol; anchors.fill: parent; visible: root.section === 2 }
-            GamesPanel { id: games; anchors.fill: parent; visible: root.section === 3 }
-            StoragePanel { id: storage; anchors.fill: parent; visible: root.section === 4 }
-            AboutPanel { id: about; anchors.fill: parent; visible: root.section === 5 }
+            DisplayPanel { id: display; anchors.fill: parent; visible: root.section === 2 }
+            WallpaperPanel { id: wallpapers; anchors.fill: parent; visible: root.section === 3 }
+            VolumePanel { id: vol; anchors.fill: parent; visible: root.section === 4 }
+            GamesPanel { id: games; anchors.fill: parent; visible: root.section === 5 }
+            StoragePanel { id: storage; anchors.fill: parent; visible: root.section === 6 }
+            AboutPanel { id: about; anchors.fill: parent; visible: root.section === 7 }
         }
     }
 
