@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, Qt, QUrl, Slot
-from PySide6.QtGui import QGuiApplication, QKeyEvent
+from PySide6.QtGui import QGuiApplication, QKeyEvent, QFontDatabase
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow  # noqa: F401  (makes rootObjects() return QQuickWindow)
 
@@ -52,12 +52,19 @@ def main():
     ap.add_argument("--no-intro", action="store_true", help="skip the startup animation")
     args = ap.parse_args()
 
-    # Use the platform text rasterizer. This avoids broken/missing glyphs on older Intel/Mesa renderers.
+    # Keep the current text rasterizer unchanged during the font substitution test.
     QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
 
     app = QGuiApplication(sys.argv)
     app.setApplicationName("ConsoleOS")
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    families = set(QFontDatabase.families())
+    print(f"[font-diagnostic] Qt={QCoreApplication.qVersion()} "
+          f"Noto Sans={'available' if 'Noto Sans' in families else 'MISSING'} "
+          f"Liberation Sans={'available' if 'Liberation Sans' in families else 'MISSING'} "
+          f"DejaVu Sans={'available' if 'DejaVu Sans' in families else 'MISSING'}",
+          flush=True)
 
     engine = QQmlApplicationEngine()
     engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Splash.qml")))
