@@ -35,7 +35,7 @@ def candidates():
     result = []
     for d in tree:
         dev = d.get("path", "")
-        if d.get("type") != "disk" or dev == live or not re.fullmatch(r"/dev/[A-Za-z0-9]+", dev):
+        if d.get("type") != "disk" or dev == live or d.get("rm") or (d.get("tran") or "").lower() == "usb" or not re.fullmatch(r"/dev/[A-Za-z0-9]+", dev):
             continue
         mounts = []
         def walk(node):
