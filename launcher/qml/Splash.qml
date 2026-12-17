@@ -18,23 +18,74 @@ Window {
         color: "#000000"
     }
 
+    // Reuse the repository's existing Hexplay mark. Keep the artwork untouched.
+    MediaPlayer {
+        id: startupAudio
+        audioOutput: AudioOutput { volume: 0.42 }
+        source: Qt.resolvedUrl("../../sounds/startup.wav")
+        Component.onCompleted: play()
+    }
+
+    SequentialAnimation {
+        id: intro
+        running: true
+        NumberAnimation { target: mark; property: "opacity"; from: 0; to: 1; duration: 650; easing.type: Easing.OutCubic }
+        PauseAnimation { duration: 250 }
+        NumberAnimation { target: brand; property: "opacity"; from: 0; to: 1; duration: 650; easing.type: Easing.OutCubic }
+        PauseAnimation { duration: 450 }
+        NumberAnimation { target: progressTrack; property: "opacity"; from: 0; to: 1; duration: 350 }
+    }
+
     Column {
         anchors.centerIn: parent
-        spacing: 34
+        spacing: 25
+
         Image {
+            id: mark
             anchors.horizontalCenter: parent.horizontalCenter
             source: "../assets/hexplay-mark.svg"
-            sourceSize.width: 164
-            sourceSize.height: 164
-            width: 164
-            height: 164
+            sourceSize.width: 176
+            sourceSize.height: 176
+            width: 176
+            height: 176
             fillMode: Image.PreserveAspectFit
             smooth: true
+            opacity: 0
+            scale: 0.88
+            SequentialAnimation on scale {
+                running: true
+                NumberAnimation { from: 0.88; to: 1.04; duration: 850; easing.type: Easing.OutCubic }
+                NumberAnimation { to: 1.0; duration: 350; easing.type: Easing.OutCubic }
+            }
+        }
+
+        Text {
+            id: brand
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "HEXPLAY"
+            color: "#ffffff"
+            font.family: "Noto Sans"
+            font.pixelSize: 30
+            font.weight: Font.DemiBold
+            font.letterSpacing: 7
+            opacity: 0
+        }
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "YOUR WORLD. YOUR PLAY."
+            color: "#777777"
+            font.family: "Noto Sans"
+            font.pixelSize: 10
+            font.letterSpacing: 3
+            opacity: 0.9
         }
 
         Item {
+            id: progressTrack
             width: 360
             height: 3
+            opacity: 0
             Rectangle {
                 anchors.fill: parent
                 radius: 2
@@ -55,8 +106,8 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             text: splash.status
             color: "#8c8c8c"
-            font.family: "DejaVu Sans"
-            font.pixelSize: 14
+            font.family: "Noto Sans"
+            font.pixelSize: 13
             opacity: 0.9
         }
     }
