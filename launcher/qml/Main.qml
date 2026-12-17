@@ -17,7 +17,11 @@ Window {
     property color accent: home.current && home.current.color ? home.current.color : "#4f7cff"
     Behavior on accent { ColorAnimation { duration: 500 } }
 
-    readonly property var homeItems: backend.games.concat([
+    readonly property var homeItems: backend.games.concat(backend.liveSession ? [
+        { name: "Install Hexplay", sub: "Install to an internal HDD or SSD", color: "#2f8fcb", glyph: "disk", kind: "installer" },
+        { name: "Settings", sub: "Wi-Fi, Bluetooth, volume", color: "#5d6cff", glyph: "gear", kind: "settings" },
+        { name: "Power", sub: "Restart or shut down", color: "#e0556a", glyph: "power", kind: "power" }
+    ] : [
         { name: "Settings", sub: "Wi-Fi, Bluetooth, volume", color: "#5d6cff", glyph: "gear", kind: "settings" },
         { name: "Power", sub: "Restart or shut down", color: "#e0556a", glyph: "power", kind: "power" }
     ])
@@ -26,6 +30,7 @@ Window {
         if (!introDone || backend.running) return
         if (power.visible) power.handleKey(k)
         else if (screen === "settings") settings.handleKey(k)
+        else if (screen === "installer") installer.handleKey(k)
         else home.handleKey(k)
     }
 
@@ -73,6 +78,7 @@ Window {
             Behavior on opacity { NumberAnimation { duration: 220 } }
             onActivated: (item) => {
                 if (item.kind === "settings") { settings.reset(); win.screen = "settings" }
+                else if (item.kind === "installer") { installer.reset(); win.screen = "installer" }
                 else if (item.kind === "power") power.open()
                 else backend.launch(item.gid)
             }
