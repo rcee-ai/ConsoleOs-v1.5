@@ -6,7 +6,7 @@ QtObject {
     property real u: 1.0
     function px(n) { return Math.round(n * u) }
 
-    readonly property string osName: "ConsoleOS"
+    readonly property string osName: "Hexplay"
     readonly property color text: "#f4f5fb"
     readonly property color dim: "#a3a8c0"
     readonly property color faint: "#6d7391"
@@ -17,7 +17,6 @@ QtObject {
     readonly property color warn: "#ffd24d"
     readonly property color info: "#5b9bff"
 
-    // Use a distro-installed, fontconfig-discoverable family instead of a
-    // QML FontLoader loading three bundled Barlow faces at runtime.
+    // Use an installed, fontconfig-discoverable family for consistent QML text.
     readonly property string family: "Noto Sans"
 }
