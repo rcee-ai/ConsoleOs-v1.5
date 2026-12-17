@@ -1,0 +1,7 @@
+polkit.addRule(function(action, subject) {
+    if (subject.user === "console" &&
+        action.id === "org.freedesktop.policykit.exec" &&
+        action.lookup("program") === "/usr/local/bin/hexplay-installer") {
+        return polkit.Result.YES;
+    }
+});
