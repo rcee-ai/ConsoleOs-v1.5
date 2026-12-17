@@ -101,7 +101,8 @@ Window {
             Behavior on opacity { NumberAnimation { duration: 220 } }
             onClosed: win.screen = "home"
         }
-\n        TopBar { anchors { left: parent.left; right: parent.right; top: parent.top } }
+
+        TopBar { anchors { left: parent.left; right: parent.right; top: parent.top } }
         HintBar {
             anchors { right: parent.right; rightMargin: Theme.px(80); bottom: parent.bottom; bottomMargin: Theme.px(36) }
             hints: power.visible ? power.hints : (win.screen === "settings" ? settings.hints : win.screen === "installer" ? installer.hints : home.hints)
