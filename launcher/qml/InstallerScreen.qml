@@ -26,7 +26,11 @@ Item {
  Connections{
   target:backend
   function onInstallerDisks(found){root.disks=found;root.selected=Math.min(root.selected,Math.max(0,found.length-1));root.message=found.length?"Select an internal HDD or SSD. The selected drive will be erased.":"No eligible disk found. Check the USB boot device and connect a disk of at least 32 GB."}
-  function onInstallerLog(line){root.logLine=line;if(root.stage===0)root.message=line}
+  function onInstallerLog(line){
+   root.logLine=line
+   if(root.stage===0 && (line.startsWith("Could not") || line.startsWith("Administrator") || line.startsWith("Error")))
+    root.message=line
+  }
   function onInstallerDone(ok,msg){root.success=ok;root.message=msg;root.stage=3}
  }
  Column{
