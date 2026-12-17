@@ -56,7 +56,7 @@ def main():
     QQuickWindow.setTextRenderType(QQuickWindow.TextRenderType.NativeTextRendering)
 
     app = QGuiApplication(sys.argv)
-    app.setApplicationName("ConsoleOS")
+    app.setApplicationName("Hexplay")
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     families = set(QFontDatabase.families())
