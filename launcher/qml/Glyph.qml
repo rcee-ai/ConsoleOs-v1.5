@@ -64,6 +64,16 @@ Canvas {
         } else if (kind === "plus") {
             g.beginPath(); g.moveTo(cx, cy - r * 0.7); g.lineTo(cx, cy + r * 0.7)
             g.moveTo(cx - r * 0.7, cy); g.lineTo(cx + r * 0.7, cy); g.stroke()
+        } else if (kind === "display") {
+            g.strokeRect(cx - r * 0.82, cy - r * 0.58, r * 1.64, r * 1.08)
+            g.beginPath(); g.moveTo(cx, cy + r * 0.5); g.lineTo(cx, cy + r * 0.82)
+            g.moveTo(cx - r * 0.38, cy + r * 0.82); g.lineTo(cx + r * 0.38, cy + r * 0.82); g.stroke()
+        } else if (kind === "image") {
+            g.strokeRect(cx - r * 0.82, cy - r * 0.62, r * 1.64, r * 1.24)
+            g.beginPath(); g.arc(cx - r * 0.35, cy - r * 0.25, r * 0.13, 0, 2 * Math.PI); g.fill()
+            g.beginPath(); g.moveTo(cx - r * 0.68, cy + r * 0.42)
+            g.lineTo(cx - r * 0.12, cy - r * 0.12); g.lineTo(cx + r * 0.18, cy + r * 0.18)
+            g.lineTo(cx + r * 0.42, cy - r * 0.08); g.lineTo(cx + r * 0.68, cy + r * 0.42); g.stroke()
         } else if (kind === "lock") {
             g.fillRect(cx - r * 0.6, cy - r * 0.05, r * 1.2, r * 0.95)
             g.beginPath(); g.arc(cx, cy - r * 0.05, r * 0.38, Math.PI, 2 * Math.PI); g.stroke()
