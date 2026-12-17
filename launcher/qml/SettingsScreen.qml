@@ -16,7 +16,9 @@ Item {
                                  : [{ b: "A", t: "Open" }, { b: "B", t: "Back" }]
     signal closed()
 
-    function reset() { inPanel = false; section = 0; menu.positionViewAtIndex(0, ListView.Beginning) }
+    function reset() { inPanel = false; section = 0; sectionList.positionViewAtIndex(0, ListView.Beginning) }
+
+    onSectionChanged: sectionList.positionViewAtIndex(section, ListView.Contain)
 
     function handleKey(k) {
         if (kb.visible) { kb.handleKey(k); return }
