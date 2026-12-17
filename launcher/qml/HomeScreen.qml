@@ -6,7 +6,8 @@ Item {
     property int currentIndex: 0
     readonly property var current: items.length > 0 ? items[Math.min(currentIndex, items.length - 1)] : null
     readonly property var hints: [{ b: "A", t: "Select" }, { b: "Start", t: "Power" }]
-    readonly property real tileW: Theme.px(340)
+    readonly property real tileW: Theme.px(360)
+    readonly property real tileH: Theme.px(220)
     signal activated(var item)
     signal powerRequested()
 
@@ -28,52 +29,82 @@ Item {
         else if (k === Qt.Key_Menu) powerRequested()
     }
 
+    Column {
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: Theme.px(12) }
+        spacing: Theme.px(8)
+
+        Text {
+            text: "GAMES"
+            font.family: Theme.family
+            font.pixelSize: Theme.px(22)
+            font.letterSpacing: Theme.px(4)
+            font.bold: true
+            color: Theme.dim
+        }
+        Text {
+            text: "Your games"
+            font.family: Theme.family
+            font.pixelSize: Theme.px(48)
+            font.bold: true
+            color: Theme.text
+        }
+    }
+
     ListView {
         id: rail
-        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: root.height * 0.09 }
-        height: Theme.px(440)
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: Theme.px(112) }
+        height: root.tileH + Theme.px(30)
         orientation: ListView.Horizontal
         interactive: false
+        spacing: Theme.px(24)
         model: root.items
         currentIndex: root.currentIndex
-        leftMargin: (width - root.tileW) / 2
-        rightMargin: leftMargin
-        highlightRangeMode: ListView.StrictlyEnforceRange
-        preferredHighlightBegin: leftMargin
-        preferredHighlightEnd: leftMargin + root.tileW
-        highlightMoveDuration: 300
+        leftMargin: Theme.px(8)
+        rightMargin: Theme.px(80)
+        highlightMoveDuration: 260
         delegate: Tile {
             required property var modelData
             required property int index
-            width: root.tileW; height: rail.height
+            width: root.tileW
+            height: rail.height
             item: modelData
             selected: index === root.currentIndex
         }
     }
 
+    Rectangle {
+        anchors { left: parent.left; leftMargin: Theme.px(8); right: parent.right; rightMargin: Theme.px(80); top: rail.bottom; topMargin: Theme.px(24) }
+        height: 1
+        color: Qt.rgba(1, 1, 1, 0.14)
+    }
+
     Column {
-        anchors { left: parent.left; leftMargin: Theme.px(140); top: rail.bottom; topMargin: Theme.px(18) }
-        spacing: Theme.px(6)
+        anchors { left: parent.left; leftMargin: Theme.px(8); top: rail.bottom; topMargin: Theme.px(52) }
+        spacing: Theme.px(8)
         Text {
-            text: root.current ? root.current.name : ""
-            font.family: Theme.family; font.pixelSize: Theme.px(68); font.bold: true
+            text: root.current ? root.current.name : "No games"
+            font.family: Theme.family
+            font.pixelSize: Theme.px(54)
+            font.bold: true
             color: Theme.text
         }
         Text {
-            text: root.current ? root.current.sub : ""
-            font.family: Theme.family; font.pixelSize: Theme.px(30)
+            text: root.current ? (root.current.sub || (root.current.kind === "settings" ? "System settings" : root.current.kind === "power" ? "Power options" : "Ready to play")) : ""
+            font.family: Theme.family
+            font.pixelSize: Theme.px(25)
             color: Theme.dim
         }
     }
 
     Text {
         visible: backend.games.length === 0
-        anchors { right: parent.right; rightMargin: Theme.px(140); top: rail.bottom; topMargin: Theme.px(40) }
-        width: Theme.px(620)
+        anchors { right: parent.right; rightMargin: Theme.px(80); top: rail.bottom; topMargin: Theme.px(58) }
+        width: Theme.px(520)
         horizontalAlignment: Text.AlignRight
         wrapMode: Text.WordWrap
-        text: "No games yet. Install Steam or an emulator, or put games in the Games folder. Settings > About shows where."
-        font.family: Theme.family; font.pixelSize: Theme.px(26)
+        text: "No games found yet. Install Steam or an emulator, or add games to your Games folder. Settings > About shows the folder location."
+        font.family: Theme.family
+        font.pixelSize: Theme.px(22)
         color: Theme.faint
     }
 }
