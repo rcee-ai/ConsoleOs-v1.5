@@ -80,7 +80,8 @@ Item {
                     anchors.fill: parent
                     onClicked: {
                         root.section = index
-                        if (!root.inPanel) { root.inPanel = true; root.panels[index].enter() }
+                        if (!root.inPanel) root.inPanel = true
+                        root.panels[index].enter()
                     }
                 }
             }
