@@ -68,6 +68,9 @@ class Backend(QObject):
     storageScanned = Signal(dict)
     storageResult = Signal(bool, str)
     updateDone = Signal(bool, str)
+    installerDisks = Signal(list)
+    installerDone = Signal(bool, str)
+    installerLog = Signal(str)
 
     def __init__(self, demo=False, windowed=False, skip_intro=False, parent=None):
         super().__init__(parent)
@@ -99,6 +102,7 @@ class Backend(QObject):
     controllers = Property(int, lambda s: s._controllers, notify=controllersChanged)
     windowedMode = Property(bool, lambda s: s.windowed, constant=True)
     skipIntro = Property(bool, lambda s: s.skip_intro, constant=True)
+    liveSession = Property(bool, lambda s: Path("/run/archiso").exists(), constant=True)
 
     @Slot(int)
     def setControllers(self, n):
@@ -572,6 +576,57 @@ class Backend(QObject):
         library.remove_game(str(p))
         self.refreshGames()
         self.storageResult.emit(True, f"Removed {p.name}")
+
+    # ---- graphical Hexplay installer ---------------------------------
+    @Slot()
+    def scanInstallDisks(self):
+        if not Path("/run/archiso").exists():
+            self.installerDisks.emit([])
+            self.installerLog.emit("Hexplay is already installed. The installer is available from the live USB.")
+            return
+        threading.Thread(target=self._scan_install_disks, daemon=True).start()
+
+    def _scan_install_disks(self):
+        try:
+            p = subprocess.run(["pkexec", "/usr/local/bin/hexplay-installer", "--list-json"],
+                               capture_output=True, text=True, timeout=35)
+            if p.returncode != 0:
+                self.installerLog.emit((p.stderr or p.stdout or "Administrator permission was not granted.").strip())
+                self.installerDisks.emit([])
+                return
+            payload = json.loads(p.stdout)
+            self.installerDisks.emit(payload.get("disks", []))
+            self.installerLog.emit(payload.get("boot_mode", "Boot mode detected"))
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            self.installerLog.emit(f"Could not inspect disks: {exc}")
+            self.installerDisks.emit([])
+
+    @Slot(str)
+    def installHexplay(self, device):
+        if not re.fullmatch(r"/dev/[A-Za-z0-9]+", device) or not Path("/run/archiso").exists():
+            self.installerDone.emit(False, "Invalid target or installer is not running from the live USB.")
+            return
+        threading.Thread(target=self._install_hexplay, args=(device,), daemon=True).start()
+
+    def _install_hexplay(self, device):
+        try:
+            p = subprocess.Popen(["pkexec", "/usr/local/bin/hexplay-installer", "--install", device],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 bufsize=1)
+            tail = []
+            for line in p.stdout:
+                line = line.rstrip()
+                tail.append(line)
+                tail = tail[-18:]
+                self.installerLog.emit(line)
+            rc = p.wait()
+            if rc == 0:
+                self.installerDone.emit(True, "Hexplay installation completed. Shut down, remove the USB, then start the computer.")
+            else:
+                detail = "\\n".join(tail[-8:])
+                self.installerDone.emit(False, "Installation failed. The installer log is saved at /var/log/hexplay-installer.log. " + detail)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.installerDone.emit(False, f"Could not start the installer: {exc}")
 
     # ---- updates ------------------------------------------------------
     @Slot()
