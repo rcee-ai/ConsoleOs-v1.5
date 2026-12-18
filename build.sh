@@ -95,6 +95,7 @@ ln -sfn /usr/lib/systemd/system/NetworkManager-dispatcher.service "$SYS/dbus-org
 ln -sfn /usr/lib/systemd/system/bluetooth.service                 "$SYS/multi-user.target.wants/bluetooth.service"
 ln -sfn /usr/lib/systemd/system/bluetooth.service                 "$SYS/dbus-org.bluez.service"
 ln -sfn /usr/lib/systemd/system/earlyoom.service                  "$SYS/multi-user.target.wants/earlyoom.service"
+ln -sfn /usr/lib/systemd/system/power-profiles-daemon.service    "$SYS/multi-user.target.wants/power-profiles-daemon.service"
 ln -sfn /usr/lib/systemd/system/nftables.service                  "$SYS/multi-user.target.wants/nftables.service"
 ln -sfn /usr/lib/systemd/user/pipewire.socket                     "$USR/sockets.target.wants/pipewire.socket"
 ln -sfn /usr/lib/systemd/user/pipewire-pulse.socket               "$USR/sockets.target.wants/pipewire-pulse.socket"
