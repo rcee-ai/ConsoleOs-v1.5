@@ -47,12 +47,12 @@ Item {
             color: Theme.dim
             anchors.verticalCenter: parent.verticalCenter
         }
-        Text {
+        Row {
             visible: backend.battery >= 0
-            text: backend.battery + "%"
-            font.family: Theme.family; font.pixelSize: Theme.px(17)
-            color: backend.battery <= 15 && !backend.charging ? Theme.bad : Theme.dim
+            spacing: Theme.px(6)
             anchors.verticalCenter: parent.verticalCenter
+            Glyph { width: Theme.px(24); height: Theme.px(18); kind: "battery"; color: backend.battery <= 15 && !backend.charging ? Theme.bad : Theme.dim }
+            Text { text: backend.battery + "%"; font.family: Theme.family; font.pixelSize: Theme.px(16); color: backend.battery <= 15 && !backend.charging ? Theme.bad : Theme.dim; anchors.verticalCenter: parent.verticalCenter }
         }
         Text {
             text: bar.clock
