@@ -17,6 +17,7 @@ Item {
     signal powerRequested()
     signal settingsRequested()
     signal messageRequested(string message)
+    signal sectionRequested(string section)
 
     onItemsChanged: if (currentIndex >= items.length) currentIndex = Math.max(0, items.length - 1)
 
@@ -26,13 +27,8 @@ Item {
     }
     function openTab() {
         if (navIndex === 4) { Sfx.select(); settingsRequested() }
-        else if (navIndex === 0 || navIndex === 2) {
-            Sfx.select()
-            messageRequested(tabs[navIndex] + " is coming in a future Hexplay update.")
-        } else {
-            Sfx.select()
-            navFocus = false
-        }
+        else if (navIndex === 0) { Sfx.select(); messageRequested("Hexplay Store is coming in a future update.") }
+        else { Sfx.select(); sectionRequested(navIndex === 1 ? "mygames" : navIndex === 2 ? "media" : "library") }
     }
     function handleKey(k) {
         if (k === Qt.Key_Up && !navFocus) { navFocus = true; Sfx.move() }
@@ -99,8 +95,8 @@ Item {
 
     ListView {
         id: rail
-        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: Theme.px(116) }
-        height: root.cardH + Theme.px(30)
+        anchors { left: parent.left; right: parent.right; top: navigation.bottom; topMargin: Theme.px(34) }
+        height: root.cardH + Theme.px(54)
         orientation: ListView.Horizontal
         interactive: false
         spacing: Theme.px(20)
@@ -126,12 +122,13 @@ Item {
     }
 
     Column {
-        anchors { left: parent.left; top: rail.bottom; topMargin: Theme.px(42) }
+        anchors { left: parent.left; top: rail.bottom; topMargin: Theme.px(46) }
+        width: parent.width * 0.62
         spacing: Theme.px(7)
         Text {
             text: root.current ? root.current.name : "No games installed"
             font.family: Theme.family
-            font.pixelSize: Theme.px(48)
+            font.pixelSize: Theme.px(42)
             font.bold: true
             color: Theme.text
         }
@@ -140,8 +137,10 @@ Item {
                 ? (root.current.kind === "installer" ? "Install Hexplay to an internal drive" : "Ready to play")
                 : "Your installed games will appear here."
             font.family: Theme.family
-            font.pixelSize: Theme.px(22)
+            font.pixelSize: Theme.px(19)
             color: Theme.dim
+            wrapMode: Text.WordWrap
+            width: parent.width
         }
     }
 
