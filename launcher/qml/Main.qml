@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Window
-import QtQuick.Shapes
 
 Window {
     id: win
@@ -75,25 +74,6 @@ Window {
         }
         // The selected game contributes a restrained ambient accent over the wallpaper.
         
-        Shape {
-            anchors.fill: parent
-            ShapePath {
-                strokeColor: "transparent"
-                startX: 0; startY: 0
-                fillGradient: RadialGradient {
-                    centerX: win.width * 0.5; centerY: win.height * 0.3
-                    centerRadius: win.height * 0.75
-                    focalX: centerX; focalY: centerY
-                    GradientStop { position: 0.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.14) }
-                    GradientStop { position: 1.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.0) }
-                }
-                PathLine { x: win.width; y: 0 }
-                PathLine { x: win.width; y: win.height }
-                PathLine { x: 0; y: win.height }
-                PathLine { x: 0; y: 0 }
-            }
-        }
-
         HomeScreen {
             id: home
             anchors { fill: parent; leftMargin: Theme.px(72); rightMargin: Theme.px(72); topMargin: Theme.px(82); bottomMargin: Theme.px(88) }
