@@ -454,6 +454,31 @@ class Backend(QObject):
             threading.Thread(target=run, args=(["wpctl", "set-mute", SINK, "toggle"], 3), daemon=True).start()
 
     # ---- hardware settings --------------------------------------------
+    @staticmethod
+    def _backlight_device():
+        root = Path("/sys/class/backlight")
+        try:
+            devices = [p.name for p in root.iterdir() if (p / "brightness").exists()]
+        except OSError:
+            return ""
+        if not devices:
+            return ""
+        devices.sort(key=lambda name: (name.startswith("acpi_video"), name))
+        return devices[0]
+
+    @staticmethod
+    def _has_battery():
+        try:
+            return any((p / "capacity").exists()
+                       for p in Path("/sys/class/power_supply").glob("BAT*"))
+        except OSError:
+            return False
+
+    @staticmethod
+    def _apply_power_fallback(profile):
+        rc, _ = run(["sudo", "-n", "/usr/local/bin/hexplay-power", profile], 8)
+        return rc == 0
+
     @Slot()
     def refreshSystemSettings(self):
         if self.demo:
@@ -464,19 +489,34 @@ class Backend(QObject):
         threading.Thread(target=self._read_system_settings, daemon=True).start()
 
     def _read_system_settings(self):
-        rc, out = run(["brightnessctl", "-m"], 4)
-        if rc == 0 and out.strip():
-            fields = out.strip().split(",")
-            try:
-                self._brightness = round(100 * int(fields[2]) / max(1, int(fields[3])))
-            except (ValueError, IndexError):
+        device = self._backlight_device()
+        if device:
+            rc, out = run(["brightnessctl", "-d", device, "-m"], 4)
+            if rc == 0 and out.strip():
+                fields = out.strip().split(",")
+                try:
+                    self._brightness = round(100 * int(fields[2]) / max(1, int(fields[3])))
+                except (ValueError, IndexError):
+                    self._brightness = -1
+            else:
                 self._brightness = -1
         else:
             self._brightness = -1
 
+        preferred = "balanced" if self._has_battery() else "performance"
         rc, out = run(["powerprofilesctl", "get"], 4)
-        if rc == 0 and out.strip() in ("power-saver", "balanced", "performance"):
-            self._power_profile = out.strip()
+        current = out.strip() if rc == 0 else ""
+        if preferred == "performance" and current != "performance":
+            rc, _ = run(["powerprofilesctl", "set", "performance"], 8)
+            if rc != 0:
+                self._apply_power_fallback("performance")
+        elif preferred == "balanced" and not current:
+            rc, _ = run(["powerprofilesctl", "set", "balanced"], 8)
+            if rc != 0:
+                self._apply_power_fallback("balanced")
+        rc, out = run(["powerprofilesctl", "get"], 4)
+        self._power_profile = (out.strip() if rc == 0 and out.strip() in
+                               ("power-saver", "balanced", "performance") else preferred)
 
         rc, out = run(["wpctl", "status", "-n"], 5)
         outputs = []
@@ -503,12 +543,16 @@ class Backend(QObject):
             self.systemSettingsChanged.emit()
             return
         def apply():
-            rc, out = run(["brightnessctl", "set", f"{value}%"], 5)
+            device = self._backlight_device()
+            if not device:
+                self.toast.emit("No controllable internal backlight was detected. External monitors may need DDC/CI support.")
+                return
+            rc, _ = run(["brightnessctl", "-d", device, "set", f"{value}%"], 5)
             if rc == 0:
                 self._brightness = value
                 self.systemSettingsChanged.emit()
             else:
-                self.toast.emit("Brightness control is unavailable on this display.")
+                self.toast.emit(f"Couldn't change {device} brightness. Check backlight permissions and kernel support.")
         threading.Thread(target=apply, daemon=True).start()
 
     @Slot(str)
@@ -519,14 +563,17 @@ class Backend(QObject):
             self._power_profile = profile
             self.systemSettingsChanged.emit()
             return
+        if not self._has_battery():
+            profile = "performance"
         def apply():
             rc, _ = run(["powerprofilesctl", "set", profile], 8)
-            if rc == 0:
+            ok = rc == 0 or self._apply_power_fallback(profile)
+            if ok:
                 self._power_profile = profile
                 self.systemSettingsChanged.emit()
                 self.toast.emit("Power mode changed")
             else:
-                self.toast.emit("Power profiles are unavailable on this PC.")
+                self.toast.emit("This hardware does not expose a supported CPU power control interface.")
         threading.Thread(target=apply, daemon=True).start()
 
     @Slot(str)
