@@ -667,11 +667,14 @@ class Backend(QObject):
     def _mounted_media_roots(self):
         roots = set()
         try:
-            payload = json.loads(run(["lsblk", "-J", "-o", "RM,TRAN,MOUNTPOINT"], 8)[1])
+            payload = json.loads(run(["lsblk", "-J", "-o", "NAME,RM,TRAN,TYPE,MOUNTPOINT"], 8)[1])
             def visit(nodes):
                 for node in nodes or []:
                     mount = node.get("mountpoint")
-                    if mount and (node.get("rm") is True or node.get("tran") == "usb"):
+                    removable = node.get("rm") is True or node.get("tran") == "usb"
+                    if removable and node.get("type") == "part" and not mount and node.get("name"):
+                        run(["udisksctl", "mount", "-b", "/dev/" + node["name"]], 25)
+                    if mount and removable:
                         p = Path(mount)
                         if p.is_dir():
                             roots.add(p)
