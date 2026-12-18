@@ -673,7 +673,10 @@ class Backend(QObject):
                     mount = node.get("mountpoint")
                     removable = node.get("rm") is True or node.get("tran") == "usb"
                     if removable and node.get("type") == "part" and not mount and node.get("name"):
-                        run(["udisksctl", "mount", "-b", "/dev/" + node["name"]], 25)
+                        _, mounted = run(["udisksctl", "mount", "-b", "/dev/" + node["name"]], 25)
+                        match = re.search(r" at (/.+)$", mounted.strip())
+                        if match:
+                            mount = match.group(1)
                     if mount and removable:
                         p = Path(mount)
                         if p.is_dir():
