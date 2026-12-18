@@ -18,6 +18,8 @@ ttf-liberation
 fontconfig
 ttf-dejavu
 # Network, Bluetooth, audio
+power-profiles-daemon
+brightnessctl
 networkmanager
 polkit
 bluez
