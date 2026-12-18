@@ -74,6 +74,10 @@ Canvas {
             g.beginPath(); g.moveTo(cx - r * 0.68, cy + r * 0.42)
             g.lineTo(cx - r * 0.12, cy - r * 0.12); g.lineTo(cx + r * 0.18, cy + r * 0.18)
             g.lineTo(cx + r * 0.42, cy - r * 0.08); g.lineTo(cx + r * 0.68, cy + r * 0.42); g.stroke()
+        } else if (kind === "battery") {
+            g.beginPath(); g.roundRect(cx - r * 0.82, cy - r * 0.58, r * 1.48, r * 1.16, r * 0.16); g.stroke()
+            g.fillRect(cx + r * 0.72, cy - r * 0.24, r * 0.18, r * 0.48)
+            g.fillRect(cx - r * 0.62, cy - r * 0.38, r * 1.05, r * 0.76)
         } else if (kind === "lock") {
             g.fillRect(cx - r * 0.6, cy - r * 0.05, r * 1.2, r * 0.95)
             g.beginPath(); g.arc(cx, cy - r * 0.05, r * 0.38, Math.PI, 2 * Math.PI); g.stroke()
