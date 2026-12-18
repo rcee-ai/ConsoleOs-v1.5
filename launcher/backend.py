@@ -103,6 +103,7 @@ class Backend(QObject):
         self._timer.timeout.connect(self._poll_status)
         self._timer.start(8000)
         self._poll_status()
+        self.refreshSystemSettings()
 
     # ---- properties ---------------------------------------------------
     games = Property(list, lambda s: s._games, notify=gamesChanged)
@@ -530,7 +531,7 @@ class Backend(QObject):
                 break
             if not in_sinks:
                 continue
-            match = re.match(r"\\s*([* ])\\s*(\\d+)\\.\\s+(.+?)(?:\\s+\\[vol:.*\\])?$", line)
+            match = re.match(r"\s*([* ])\s*(\d+)\.\s+(.+?)(?:\s+\[vol:.*\])?$", line)
             if match:
                 outputs.append({"id": match.group(2), "name": match.group(3).strip(), "active": match.group(1) == "*"})
         self._audio_outputs = outputs
