@@ -44,7 +44,18 @@ Item {
                     width: (root.width - Theme.px(12)) / 2; height: Theme.px(84); radius: Theme.px(12)
                     border.width: root.selected === index ? Theme.px(3) : 1; border.color: root.selected === index ? "#ffffff" : Theme.panelStrong
                     gradient: Gradient { GradientStop { position: 0; color: modelData.top } GradientStop { position: 1; color: modelData.bottom } }
-                    Text { anchors { left: parent.left; bottom: parent.bottom; margins: Theme.px(12) }; text: modelData.name; color: "#ffffff"; font.family: Theme.family; font.pixelSize: Theme.px(18); font.bold: true }
+                    Text {
+                        anchors {
+                            left: parent.left
+                            bottom: parent.bottom
+                            margins: Theme.px(12)
+                        }
+                        text: modelData.name
+                        color: "#ffffff"
+                        font.family: Theme.family
+                        font.pixelSize: Theme.px(18)
+                        font.bold: true
+                    }
                     MouseArea { anchors.fill: parent; onClicked: { root.selected = index; backend.setWallpaperPreset(index) } }
                 }
             }
