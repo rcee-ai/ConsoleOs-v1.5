@@ -29,6 +29,12 @@ jobs:
       - name: Check Python syntax
         run: python3 -m compileall -q launcher
 
+      - name: Validate installer scripts
+        run: |
+          python3 -m py_compile overlay/airootfs/usr/local/bin/hexplay-installer
+          bash -n overlay/airootfs/usr/local/bin/consoleos-install
+          ! grep -Eq 'wipefs|sgdisk[[:space:]]+-Z|--zap-all' overlay/airootfs/usr/local/bin/consoleos-install
+
       - name: Free up disk space (the build needs about 10 GB)
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
