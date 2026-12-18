@@ -119,6 +119,7 @@ class Backend(QObject):
     wallpaperSource = Property(str, lambda s: s._wallpaper_source, notify=appearanceChanged)
     uiScale = Property(float, lambda s: s._ui_scale, notify=appearanceChanged)
     powerProfile = Property(str, lambda s: s._power_profile, notify=systemSettingsChanged)
+    hasBattery = Property(bool, lambda s: s._has_battery())
     brightness = Property(int, lambda s: s._brightness, notify=systemSettingsChanged)
     audioOutputs = Property(list, lambda s: s._audio_outputs, notify=systemSettingsChanged)
     windowedMode = Property(bool, lambda s: s.windowed, constant=True)
