@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Narrowly scoped CPU power policy fallback for hardware unsupported by power-profiles-daemon.
+set -euo pipefail
+[[ $# -eq 1 ]] || exit 2
+profile="$1"
+case "$profile" in
+  power-saver) wanted="powersave"; epp="power"; platform="low-power" ;;
+  balanced) wanted="schedutil"; epp="balance_power"; platform="balanced" ;;
+  performance) wanted="performance"; epp="performance"; platform="performance" ;;
+  *) echo "Unsupported profile" >&2; exit 2 ;;
+esac
+
+changed=0
+shopt -s nullglob
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+  govfile="$policy/scaling_governor"
+  if [[ -w "$govfile" || -e "$govfile" ]]; then
+    available="$(cat "$policy/scaling_available_governors" 2>/dev/null || true)"
+    selected=""
+    for candidate in "$wanted" "$([[ "$profile" == balanced ]] && echo powersave || true)" performance powersave; do
+      [[ -n "$candidate" ]] || continue
+      if [[ " $available " == *" $candidate "* ]]; then selected="$candidate"; break; fi
+    done
+    if [[ -n "$selected" ]]; then
+      printf '%s' "$selected" > "$govfile" && changed=1
+    fi
+  fi
+  eppfile="$policy/energy_performance_preference"
+  if [[ -e "$eppfile" ]]; then
+    printf '%s' "$epp" > "$eppfile" 2>/dev/null || true
+    changed=1
+  fi
+done
+
+# Some laptops expose a platform-level policy in addition to CPU frequency scaling.
+for platform_file in /sys/firmware/acpi/platform_profile; do
+  if [[ -e "$platform_file" ]]; then
+    available="$(cat /sys/firmware/acpi/platform_profile_choices 2>/dev/null || true)"
+    if [[ " $available " == *" $platform "* ]]; then
+      printf '%s' "$platform" > "$platform_file" && changed=1
+    fi
+  fi
+done
+
+if (( changed )); then
+  echo "$profile applied"
+  exit 0
+fi
+echo "No writable CPU frequency or platform profile interface found" >&2
+exit 1
