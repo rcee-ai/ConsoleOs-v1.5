@@ -748,7 +748,7 @@ class Backend(QObject):
     @Slot()
     def startScreenCast(self):
         if not shutil.which("gnome-network-displays"):
-            self.toast.emit("Screen casting is not installed in this build.")
+            self.toast.emit("Miracast support is not bundled yet. The receiver and Wi-Fi Direct stack still need integration.")
             return
         if QProcess.startDetached("gnome-network-displays", []):
             self.toast.emit("Miracast discovery opened. TV and Wi-Fi adapter must support Wi-Fi Direct.")
