@@ -18,13 +18,8 @@ Window {
     Behavior on accent { ColorAnimation { duration: 500 } }
 
     readonly property var homeItems: backend.games.concat(backend.liveSession ? [
-        { name: "Install Hexplay", sub: "Install to an internal HDD or SSD", color: "#2f8fcb", glyph: "disk", kind: "installer" },
-        { name: "Settings", sub: "Wi-Fi, Bluetooth, volume", color: "#5d6cff", glyph: "gear", kind: "settings" },
-        { name: "Power", sub: "Restart or shut down", color: "#e0556a", glyph: "power", kind: "power" }
-    ] : [
-        { name: "Settings", sub: "Wi-Fi, Bluetooth, volume", color: "#5d6cff", glyph: "gear", kind: "settings" },
-        { name: "Power", sub: "Restart or shut down", color: "#e0556a", glyph: "power", kind: "power" }
-    ])
+        { name: "Install Hexplay", sub: "Install to an internal HDD or SSD", color: "#2f8fcb", glyph: "disk", kind: "installer" }
+    ] : [])
 
     function dispatch(k) {
         if (!introDone || backend.running) return
@@ -49,6 +44,15 @@ Window {
             source: backend.wallpaperSource
             visible: backend.wallpaperSource !== ""
             fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            cache: true
+        }
+        Image {
+            anchors.fill: parent
+            source: home.current && home.current.icon ? home.current.icon : ""
+            visible: win.screen === "home" && !!(home.current && home.current.icon)
+            fillMode: Image.PreserveAspectCrop
+            opacity: 0.20
             asynchronous: true
             cache: true
         }
@@ -79,7 +83,7 @@ Window {
                     centerX: win.width * 0.5; centerY: win.height * 0.3
                     centerRadius: win.height * 0.75
                     focalX: centerX; focalY: centerY
-                    GradientStop { position: 0.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.34) }
+                    GradientStop { position: 0.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.14) }
                     GradientStop { position: 1.0; color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.0) }
                 }
                 PathLine { x: win.width; y: 0 }
@@ -91,17 +95,17 @@ Window {
 
         HomeScreen {
             id: home
-            anchors { fill: parent; topMargin: Theme.px(110); bottomMargin: Theme.px(110) }
+            anchors { fill: parent; leftMargin: Theme.px(72); rightMargin: Theme.px(72); topMargin: Theme.px(82); bottomMargin: Theme.px(88) }
             items: win.homeItems
             opacity: win.screen === "home" ? 1 : 0
             visible: opacity > 0.01
             Behavior on opacity { NumberAnimation { duration: 220 } }
             onActivated: (item) => {
-                if (item.kind === "settings") { settings.reset(); win.screen = "settings" }
-                else if (item.kind === "installer") { installer.reset(); win.screen = "installer" }
-                else if (item.kind === "power") power.open()
+                if (item.kind === "installer") { installer.reset(); win.screen = "installer" }
                 else backend.launch(item.gid)
             }
+            onSettingsRequested: { settings.reset(); win.screen = "settings" }
+            onMessageRequested: (message) => toast.show(message)
             onPowerRequested: power.open()
         }
         SettingsScreen {

@@ -4,12 +4,19 @@ Item {
     id: root
     property var items: []
     property int currentIndex: 0
+    property int navIndex: 1
+    property bool navFocus: false
     readonly property var current: items.length > 0 ? items[Math.min(currentIndex, items.length - 1)] : null
-    readonly property var hints: [{ b: "A", t: "Select" }, { b: "Start", t: "Power" }]
-    readonly property real tileW: Theme.px(360)
-    readonly property real tileH: Theme.px(220)
+    readonly property var tabs: ["Store", "My games", "Media", "Library", "Settings"]
+    readonly property var hints: navFocus
+        ? [{ b: "A", t: "Open" }, { b: "B", t: "Back to games" }]
+        : [{ b: "A", t: "Play" }, { b: "Start", t: "Power" }, { b: "Up", t: "Navigation" }]
+    readonly property real cardW: Theme.px(248)
+    readonly property real cardH: Theme.px(142)
     signal activated(var item)
     signal powerRequested()
+    signal settingsRequested()
+    signal messageRequested(string message)
 
     onItemsChanged: if (currentIndex >= items.length) currentIndex = Math.max(0, items.length - 1)
 
@@ -17,55 +24,95 @@ Item {
         var n = Math.max(0, Math.min(items.length - 1, currentIndex + d))
         if (n !== currentIndex) { currentIndex = n; Sfx.move() }
     }
-
+    function openTab() {
+        if (navIndex === 4) { Sfx.select(); settingsRequested() }
+        else if (navIndex === 0 || navIndex === 2) {
+            Sfx.select()
+            messageRequested(tabs[navIndex] + " is coming in a future Hexplay update.")
+        } else {
+            Sfx.select()
+            navFocus = false
+        }
+    }
     function handleKey(k) {
-        if (k === Qt.Key_Left) move(-1)
-        else if (k === Qt.Key_Right) move(1)
-        else if (k === Qt.Key_PageUp) move(-4)
-        else if (k === Qt.Key_PageDown) move(4)
+        if (k === Qt.Key_Up && !navFocus) { navFocus = true; Sfx.move() }
+        else if (k === Qt.Key_Down && navFocus) { navFocus = false; Sfx.move() }
+        else if (k === Qt.Key_Left) {
+            if (navFocus) { navIndex = Math.max(0, navIndex - 1); Sfx.move() }
+            else move(-1)
+        }
+        else if (k === Qt.Key_Right) {
+            if (navFocus) { navIndex = Math.min(tabs.length - 1, navIndex + 1); Sfx.move() }
+            else move(1)
+        }
         else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-            if (current) { Sfx.select(); activated(current) }
+            if (navFocus) openTab()
+            else if (current) { Sfx.select(); activated(current) }
         }
         else if (k === Qt.Key_Menu) powerRequested()
     }
 
-    Column {
-        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: Theme.px(12) }
-        spacing: Theme.px(8)
+    Row {
+        id: navigation
+        anchors { left: parent.left; top: parent.top; topMargin: Theme.px(8) }
+        spacing: Theme.px(38)
+        Repeater {
+            model: root.tabs
+            delegate: Item {
+                required property string modelData
+                required property int index
+                width: navLabel.implicitWidth + Theme.px(12)
+                height: Theme.px(54)
+                Text {
+                    id: navLabel
+                    anchors.centerIn: parent
+                    text: modelData
+                    font.family: Theme.family
+                    font.pixelSize: Theme.px(24)
+                    font.bold: index === root.navIndex
+                    color: index === root.navIndex ? Theme.text : Theme.dim
+                }
+                Rectangle {
+                    visible: index === root.navIndex
+                    width: parent.width
+                    height: Theme.px(3)
+                    radius: height / 2
+                    color: root.navFocus ? "#ffffff" : "#8caeff"
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: { root.navIndex = index; root.openTab() }
+                }
+            }
+        }
+    }
 
-        Text {
-            text: "GAMES"
-            font.family: Theme.family
-            font.pixelSize: Theme.px(22)
-            font.letterSpacing: Theme.px(4)
-            font.bold: true
-            color: Theme.dim
-        }
-        Text {
-            text: "Your games"
-            font.family: Theme.family
-            font.pixelSize: Theme.px(48)
-            font.bold: true
-            color: Theme.text
-        }
+    Text {
+        anchors { left: parent.left; top: navigation.bottom; topMargin: Theme.px(22) }
+        text: "My games"
+        font.family: Theme.family
+        font.pixelSize: Theme.px(36)
+        font.bold: true
+        color: Theme.text
     }
 
     ListView {
         id: rail
-        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: Theme.px(112) }
-        height: root.tileH + Theme.px(30)
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: Theme.px(116) }
+        height: root.cardH + Theme.px(30)
         orientation: ListView.Horizontal
         interactive: false
-        spacing: Theme.px(24)
+        spacing: Theme.px(20)
         model: root.items
         currentIndex: root.currentIndex
         leftMargin: Theme.px(8)
-        rightMargin: Theme.px(80)
-        highlightMoveDuration: 260
+        rightMargin: Theme.px(60)
+        highlightMoveDuration: 280
         delegate: Tile {
             required property var modelData
             required property int index
-            width: root.tileW
+            width: root.cardW
             height: rail.height
             item: modelData
             selected: index === root.currentIndex
@@ -73,38 +120,40 @@ Item {
     }
 
     Rectangle {
-        anchors { left: parent.left; leftMargin: Theme.px(8); right: parent.right; rightMargin: Theme.px(80); top: rail.bottom; topMargin: Theme.px(24) }
+        anchors { left: parent.left; right: parent.right; top: rail.bottom; topMargin: Theme.px(12) }
         height: 1
-        color: Qt.rgba(1, 1, 1, 0.14)
+        color: Qt.rgba(1, 1, 1, 0.13)
     }
 
     Column {
-        anchors { left: parent.left; leftMargin: Theme.px(8); top: rail.bottom; topMargin: Theme.px(52) }
-        spacing: Theme.px(8)
+        anchors { left: parent.left; top: rail.bottom; topMargin: Theme.px(42) }
+        spacing: Theme.px(7)
         Text {
-            text: root.current ? root.current.name : "No games"
+            text: root.current ? root.current.name : "No games installed"
             font.family: Theme.family
-            font.pixelSize: Theme.px(54)
+            font.pixelSize: Theme.px(48)
             font.bold: true
             color: Theme.text
         }
         Text {
-            text: root.current ? (root.current.sub || (root.current.kind === "settings" ? "System settings" : root.current.kind === "power" ? "Power options" : "Ready to play")) : ""
+            text: root.current
+                ? (root.current.kind === "installer" ? "Install Hexplay to an internal drive" : "Ready to play")
+                : "Your installed games will appear here."
             font.family: Theme.family
-            font.pixelSize: Theme.px(25)
+            font.pixelSize: Theme.px(22)
             color: Theme.dim
         }
     }
 
     Text {
-        visible: backend.games.length === 0
-        anchors { right: parent.right; rightMargin: Theme.px(80); top: rail.bottom; topMargin: Theme.px(58) }
-        width: Theme.px(520)
+        visible: root.items.length === 0
+        anchors { right: parent.right; rightMargin: Theme.px(24); top: rail.bottom; topMargin: Theme.px(48) }
+        width: parent.width * 0.42
         horizontalAlignment: Text.AlignRight
         wrapMode: Text.WordWrap
-        text: "No games found yet. Install Steam or an emulator, or add games to your Games folder. Settings > About shows the folder location."
+        text: "Add games from Settings or connect a USB drive to build your library."
         font.family: Theme.family
-        font.pixelSize: Theme.px(22)
+        font.pixelSize: Theme.px(19)
         color: Theme.faint
     }
 }
