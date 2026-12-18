@@ -6,6 +6,7 @@ polkit.addRule(function (action, subject) {
     var allowed = [
         "org.freedesktop.login1.power-off", "org.freedesktop.login1.power-off-multiple-sessions",
         "org.freedesktop.login1.reboot", "org.freedesktop.login1.reboot-multiple-sessions",
+        "org.freedesktop.login1.suspend", "org.freedesktop.login1.suspend-multiple-sessions",
         "org.freedesktop.udisks2.filesystem-mount", "org.freedesktop.udisks2.filesystem-mount-system"
     ];
     if (allowed.indexOf(id) >= 0 || id.indexOf("org.freedesktop.NetworkManager.") === 0) {

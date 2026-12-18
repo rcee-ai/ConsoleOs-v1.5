@@ -449,8 +449,14 @@ class Backend(QObject):
             QCoreApplication.quit()  # session script starts a fresh launcher
         elif self.windowed or self.demo:
             self.toast.emit(f"Test mode: would run '{action}'")
-        elif action in ("reboot", "poweroff"):
-            subprocess.Popen(["systemctl", action])
+        elif action in ("suspend", "reboot", "poweroff"):
+            # systemd-logind handles suspend/resume and restores this session on wake.
+            try:
+                subprocess.Popen(["systemctl", action], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            except OSError as exc:
+                self.toast.emit(f"Power action failed: {exc}")
 
     # ---- adding games from a USB drive ---------------------------------
     @Slot()

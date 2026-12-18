@@ -5,6 +5,7 @@ Rectangle {
     property int index: 0
     readonly property var options: [
         { label: "Back to games", act: "" },
+        { label: "Sleep", act: "suspend" },
         { label: "Restart interface", act: "ui" },
         { label: "Restart", act: "reboot" },
         { label: "Shut down", act: "poweroff" }
