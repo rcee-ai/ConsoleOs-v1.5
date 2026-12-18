@@ -95,7 +95,7 @@ Item {
 
     ListView {
         id: rail
-        anchors { left: parent.left; right: parent.right; top: navigation.bottom; topMargin: Theme.px(34) }
+        anchors { left: parent.left; right: parent.right; top: navigation.bottom; topMargin: Theme.px(76) }
         height: root.cardH + Theme.px(54)
         orientation: ListView.Horizontal
         interactive: false
@@ -123,7 +123,7 @@ Item {
 
     Column {
         anchors { left: parent.left; top: rail.bottom; topMargin: Theme.px(46) }
-        width: parent.width * 0.62
+        width: parent.width * 0.54
         spacing: Theme.px(7)
         Text {
             text: root.current ? root.current.name : "No games installed"
@@ -147,7 +147,7 @@ Item {
     Text {
         visible: root.items.length === 0
         anchors { right: parent.right; rightMargin: Theme.px(24); top: rail.bottom; topMargin: Theme.px(48) }
-        width: parent.width * 0.42
+        width: parent.width * 0.38
         horizontalAlignment: Text.AlignRight
         wrapMode: Text.WordWrap
         text: "Add games from Settings or connect a USB drive to build your library."
