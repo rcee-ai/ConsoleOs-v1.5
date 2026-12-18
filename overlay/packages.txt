@@ -48,6 +48,7 @@ exfatprogs
 dosfstools
 # Installer to internal disks
 gptfdisk
+parted
 arch-install-scripts
 grub
 efibootmgr
