@@ -51,11 +51,38 @@ def _find_icon(icon: str) -> str:
     return ""
 
 
-def _entry(name, command, icon="", color=""):
+def _find_cover(name: str, command: str, explicit: str = "") -> str:
+    """Find user-supplied landscape cover art beside a game executable."""
+    candidates = []
+    if explicit:
+        p = Path(explicit).expanduser()
+        if p.is_file():
+            return p.as_uri()
+        if p.is_dir():
+            candidates.extend(p / f"cover{ext}" for ext in (".jpg", ".jpeg", ".png", ".webp"))
+    try:
+        argv = shlex.split(command)
+        if argv:
+            executable = Path(argv[0]).expanduser()
+            if executable.is_file():
+                folder = executable.parent
+                candidates.extend(folder / f"cover{ext}" for ext in (".jpg", ".jpeg", ".png", ".webp"))
+                candidates.extend(folder / f"poster{ext}" for ext in (".jpg", ".jpeg", ".png", ".webp"))
+                candidates.extend(folder / f"artwork{ext}" for ext in (".jpg", ".jpeg", ".png", ".webp"))
+    except (ValueError, OSError):
+        pass
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.as_uri()
+    return ""
+
+
+def _entry(name, command, icon="", color="", cover=""):
     return {
         "name": name,
         "exec": command,
         "icon": _find_icon(icon),
+        "cover": _find_cover(name, command, cover),
         "color": color or _color_for(name),
         "letter": (name.strip()[:1] or "?").upper(),
         "kind": "game",
@@ -80,7 +107,7 @@ def _from_json():
             continue
         for g in data if isinstance(data, list) else []:
             if isinstance(g, dict) and g.get("name") and g.get("exec") and _installed(g["exec"]):
-                out.append(_entry(g["name"], g["exec"], g.get("icon", ""), g.get("color", "")))
+                out.append(_entry(g["name"], g["exec"], g.get("icon", ""), g.get("color", ""), g.get("cover", "")))
     return out
 
 

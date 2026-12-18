@@ -49,8 +49,8 @@ Window {
         }
         Image {
             anchors.fill: parent
-            source: home.current && home.current.icon ? home.current.icon : ""
-            visible: win.screen === "home" && !!(home.current && home.current.icon)
+            source: home.current && (home.current.cover || home.current.icon) ? (home.current.cover || home.current.icon) : ""
+            visible: win.screen === "home" && !!(home.current && (home.current.cover || home.current.icon))
             fillMode: Image.PreserveAspectCrop
             opacity: 0.20
             asynchronous: true

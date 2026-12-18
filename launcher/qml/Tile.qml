@@ -23,8 +23,8 @@ Item {
 
         Image {
             anchors.fill: parent
-            visible: !!(t.item && t.item.icon)
-            source: t.item && t.item.icon ? t.item.icon : ""
+            visible: !!(t.item && (t.item.cover || t.item.icon))
+            source: t.item && (t.item.cover || t.item.icon) ? (t.item.cover || t.item.icon) : ""
             fillMode: Image.PreserveAspectCrop
             sourceSize.width: 620
             sourceSize.height: 360
@@ -40,7 +40,7 @@ Item {
             }
         }
         Glyph {
-            visible: !!(t.item && t.item.glyph)
+            visible: !!(t.item && t.item.glyph) && !(t.item && (t.item.cover || t.item.icon))
             anchors.centerIn: parent
             width: parent.width * 0.23
             height: width
@@ -48,7 +48,7 @@ Item {
             color: "#ffffff"
         }
         Text {
-            visible: !!t.item && !t.item.icon && !t.item.glyph
+            visible: !!t.item && !t.item.cover && !t.item.icon && !t.item.glyph
             anchors.centerIn: parent
             text: t.item && t.item.letter ? t.item.letter : (t.item && t.item.name ? t.item.name.charAt(0) : "")
             font.family: Theme.family
