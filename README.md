@@ -133,13 +133,13 @@ The home rail shows, in this order:
    ```json
    [
      { "name": "Steam", "exec": "steam -gamepadui", "color": "#1b6aa5" },
-     { "name": "My Game", "exec": "/home/console/Games/mygame/run.sh", "icon": "/home/console/Games/mygame/icon.png" }
+     { "name": "My Game", "exec": "/home/console/Games/mygame/run.sh", "icon": "/home/console/Games/mygame/icon.png", "cover": "/home/console/Games/mygame/cover.jpg" }
    ]
    ```
 2. Installed apps whose `.desktop` file lists the `Game` category (RetroArch, native Linux games...).
 3. `*.AppImage` files (marked executable) in `~/Games`.
 
-Entries whose program isn't installed are hidden.
+Entries whose program isn't installed are hidden. For landscape game artwork, place a file named `cover.jpg`, `cover.png`, `cover.webp`, or `cover.jpeg` beside the game's executable. Hexplay uses it on the carousel and as the selected game's ambient background; if no cover exists, it falls back to the app icon. You can also set an explicit `cover` path in `games.json`.
 
 ## Debugging
 
