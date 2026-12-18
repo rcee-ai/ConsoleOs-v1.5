@@ -16,6 +16,9 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export WLR_NO_HARDWARE_CURSORS=1
 export WLR_LIBINPUT_NO_DEVICES=1
 export WLR_RENDERER_ALLOW_SOFTWARE=1
+# Keep Xwayland available for legacy X11 games; avoid its optional glamor path on old GPUs.
+export XWAYLAND_NO_GLAMOR=1
+export WLR_DEBUG=1
 export QT_QUICK_BACKEND=software
 export MESA_SHADER_CACHE_DIR="$HOME/.cache/mesa"
 export CONSOLEOS_READY_FILE="${XDG_RUNTIME_DIR:-/tmp}/consoleos-ready"
@@ -56,10 +59,9 @@ while true; do
     log "fontconfig DejaVu Sans: $(fc-match 'DejaVu Sans' 2>&1 | head -n 1)"
 
     started=$SECONDS
-    # Hexplay is a native Qt Wayland app. Disable Cage Xwayland here: it is not
-    # needed for the shell UI and can crash on older Intel graphics platforms.
-    # X11 game compatibility can be provided separately by the game runtime.
-    cage -d -s -x -- python3 /opt/consoleos/launcher/main.py >>"$LOG" 2>&1 &
+    # Keep Cage Xwayland enabled: the shell uses native Wayland, while legacy X11 games need Xwayland.
+    # Extra wlroots diagnostics are enabled above to capture failures on older GPUs.
+    cage -d -s -- python3 /opt/consoleos/launcher/main.py >>"$LOG" 2>&1 &
     pid=$!
 
     waited=0
