@@ -12,7 +12,6 @@ qt6-multimedia-ffmpeg
 mpv
 gvfs
 gvfs-mtp
-gnome-network-displays
 noto-fonts
 ttf-liberation
 fontconfig
