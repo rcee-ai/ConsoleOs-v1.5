@@ -72,11 +72,14 @@ class Backend(QObject):
     installerDone = Signal(bool, str)
     installerLog = Signal(str)
     appearanceChanged = Signal()
+    mediaChanged = Signal()
+    wallpaperFilesChanged = Signal(list)
 
     def __init__(self, demo=False, windowed=False, skip_intro=False, parent=None):
         super().__init__(parent)
         self.demo, self.windowed, self.skip_intro = demo, windowed, skip_intro
         self._games = []
+        self._media = []
         self._proc = None
         self._running_name = ""
         self._t0 = 0.0
@@ -99,6 +102,7 @@ class Backend(QObject):
 
     # ---- properties ---------------------------------------------------
     games = Property(list, lambda s: s._games, notify=gamesChanged)
+    media = Property(list, lambda s: s._media, notify=mediaChanged)
     running = Property(bool, lambda s: s._proc is not None, notify=runningChanged)
     runningName = Property(str, lambda s: s._running_name, notify=runningChanged)
     network = Property(str, lambda s: s._network, notify=statusChanged)
@@ -657,6 +661,92 @@ class Backend(QObject):
         library.remove_game(str(p))
         self.refreshGames()
         self.storageResult.emit(True, f"Removed {p.name}")
+
+
+    # ---- media library and connected storage ------------------------
+    def _mounted_media_roots(self):
+        roots = set()
+        try:
+            payload = json.loads(run(["lsblk", "-J", "-o", "RM,TRAN,MOUNTPOINT"], 8)[1])
+            def visit(nodes):
+                for node in nodes or []:
+                    mount = node.get("mountpoint")
+                    if mount and (node.get("rm") is True or node.get("tran") == "usb"):
+                        p = Path(mount)
+                        if p.is_dir():
+                            roots.add(p)
+                    visit(node.get("children"))
+            visit(payload.get("blockdevices", []))
+        except (ValueError, OSError, TypeError):
+            pass
+        for base in (Path(f"/run/user/{os.getuid()}/gvfs"), Path("/run/media") / os.environ.get("USER", "")):
+            if base.is_dir():
+                try:
+                    roots.update(p for p in base.iterdir() if p.is_dir())
+                except OSError:
+                    pass
+        return sorted(roots, key=str)
+
+    @staticmethod
+    def _scan_files(directories, extensions, limit=180):
+        found = []
+        for base in directories:
+            if not base.is_dir():
+                continue
+            for current, dirs, names in os.walk(base, onerror=lambda _: None):
+                depth = len(Path(current).relative_to(base).parts)
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d not in {"System Volume Information", "$RECYCLE.BIN", "Windows", "Program Files"}]
+                if depth >= 3:
+                    dirs[:] = []
+                for name in names:
+                    p = Path(current) / name
+                    if p.suffix.lower() in extensions:
+                        try:
+                            if p.is_file():
+                                found.append(p)
+                        except OSError:
+                            pass
+                    if len(found) >= limit:
+                        return found
+        return found
+
+    @Slot()
+    def scanWallpapers(self):
+        roots = [Path.home() / "Pictures"] + self._mounted_media_roots()
+        images = self._scan_files(roots, {".png", ".jpg", ".jpeg", ".webp"}, 160)
+        self.wallpaperFilesChanged.emit([{"name": p.name, "path": str(p), "source": str(p.parent)} for p in images])
+
+    @Slot()
+    def scanMedia(self):
+        roots = [Path.home() / "Videos", Path.home() / "Music"] + self._mounted_media_roots()
+        extensions = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".mp3", ".m4a", ".ogg", ".flac", ".wav"}
+        found = self._scan_files(roots, extensions, 220)
+        self._media = [{"name": p.stem, "path": str(p), "kind": "media",
+                        "mediaType": "video" if p.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov", ".avi"} else "audio",
+                        "sub": p.parent.name} for p in found]
+        self.mediaChanged.emit()
+
+    @Slot(str)
+    def openMedia(self, path):
+        p = Path(path).expanduser()
+        if not p.is_file():
+            self.toast.emit("That media file is no longer available.")
+            return
+        if not shutil.which("mpv"):
+            self.toast.emit("Media player is not installed in this build.")
+            return
+        if not QProcess.startDetached("mpv", ["--fullscreen", "--force-window=yes", str(p)]):
+            self.toast.emit("Couldn't start the media player.")
+
+    @Slot()
+    def startScreenCast(self):
+        if not shutil.which("gnome-network-displays"):
+            self.toast.emit("Screen casting is not installed in this build.")
+            return
+        if QProcess.startDetached("gnome-network-displays", []):
+            self.toast.emit("Miracast discovery opened. TV and Wi-Fi adapter must support Wi-Fi Direct.")
+        else:
+            self.toast.emit("Couldn't start screen casting.")
 
     # ---- graphical Hexplay installer ---------------------------------
     @Slot()
