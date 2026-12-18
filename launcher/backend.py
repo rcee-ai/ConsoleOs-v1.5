@@ -679,6 +679,7 @@ class Backend(QObject):
             visit(payload.get("blockdevices", []))
         except (ValueError, OSError, TypeError):
             pass
+        run(["gio", "mount", "-li"], 5)  # activates the GVFS device monitor, including MTP phones
         for base in (Path(f"/run/user/{os.getuid()}/gvfs"), Path("/run/media") / os.environ.get("USER", "")):
             if base.is_dir():
                 try:
@@ -712,12 +713,18 @@ class Backend(QObject):
 
     @Slot()
     def scanWallpapers(self):
+        threading.Thread(target=self._scan_wallpapers, daemon=True).start()
+
+    def _scan_wallpapers(self):
         roots = [Path.home() / "Pictures"] + self._mounted_media_roots()
         images = self._scan_files(roots, {".png", ".jpg", ".jpeg", ".webp"}, 160)
         self.wallpaperFilesChanged.emit([{"name": p.name, "path": str(p), "source": str(p.parent)} for p in images])
 
     @Slot()
     def scanMedia(self):
+        threading.Thread(target=self._scan_media, daemon=True).start()
+
+    def _scan_media(self):
         roots = [Path.home() / "Videos", Path.home() / "Music"] + self._mounted_media_roots()
         extensions = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".mp3", ".m4a", ".ogg", ".flac", ".wav"}
         found = self._scan_files(roots, extensions, 220)
