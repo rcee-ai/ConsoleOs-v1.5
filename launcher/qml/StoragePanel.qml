@@ -11,7 +11,7 @@ Item {
     readonly property var games: info.games
     readonly property var hints: mode === "confirm" ? [{ b: "A", t: "Delete for good" }, { b: "B", t: "Cancel" }]
                                : mode === "busy" ? [{ b: "", t: "Working..." }]
-                               : [{ b: "A", t: "Remove game" }, { b: "B", t: "Back" }]
+                               : [{ b: "A", t: "Remove game" }, { b: "X", t: "Clean cache" }, { b: "B", t: "Back" }]
 
     function enter() { mode = "list"; status = "Measuring"; ok = true; backend.scanStorage() }
 
@@ -22,6 +22,9 @@ Item {
                 Sfx.select(); mode = "busy"; status = "Removing " + games[index].name; backend.deleteGame(games[index].path)
             } else if (k === Qt.Key_Escape) { Sfx.back(); mode = "list" }
             return true
+        }
+        if (k === Qt.Key_X) {
+            Sfx.select(); mode = "busy"; status = "Cleaning regenerable cache"; backend.cleanStorageCache(); return true
         }
         if (k === Qt.Key_Up && index > 0) { index--; Sfx.move(); return true }
         if (k === Qt.Key_Down && index < games.length - 1) { index++; Sfx.move(); return true }
@@ -71,9 +74,15 @@ Item {
         }
     }
 
+    Text {
+        anchors { left: parent.left; right: parent.right; top: usage.bottom; topMargin: Theme.px(14) }
+        text: "Storage Sense  ·  " + (p.info.cacheSize || "0 MB") + " regenerable cache"
+        color: Theme.dim; font.family: Theme.family; font.pixelSize: Theme.px(18)
+    }
+
     ListView {
         id: lv
-        anchors { top: usage.bottom; topMargin: Theme.px(36); left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { top: usage.bottom; topMargin: Theme.px(54); left: parent.left; right: parent.right; bottom: parent.bottom }
         clip: true
         model: p.games
         spacing: Theme.px(10)
