@@ -70,7 +70,7 @@ chmod +x "$AIROOT"/usr/local/bin/consoleos-* "$AIROOT/usr/local/bin/hexplay-inst
 # mkarchiso does not reliably keep executable bits, so declare them. (sudoers must be 0440 or sudo ignores it.)
 for spec in /etc/sudoers.d/consoleos:440 /usr/local/bin/consoleos-session:755 /usr/local/bin/consoleos-wine:755 \
             /usr/local/bin/consoleos-install:755 /usr/local/bin/consoleos-update:755 \
-            /usr/local/bin/hexplay-installer:755 /opt/consoleos/launcher/main.py:755; do
+            /usr/local/bin/hexplay-installer:755 /usr/local/bin/hexplay-power:755 /opt/consoleos/launcher/main.py:755; do
     sed -i "/^file_permissions=(/a\\  [\"${spec%%:*}\"]=\"0:0:${spec##*:}\"" "$PROFILE/profiledef.sh"
 done
 # Files that passed through Windows may have CRLF line endings, which breaks shell scripts and config files.
