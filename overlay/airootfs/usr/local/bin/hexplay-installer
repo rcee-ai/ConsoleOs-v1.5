@@ -1,108 +1,144 @@
 #!/usr/bin/env python3
-"""Privileged, allow-listed entry point for the Hexplay graphical installer."""
+"""Safe Hexplay installer front-end. Never offers whole-disk erase."""
 import json
 import os
 import re
-import secrets
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 INSTALLER = "/usr/local/bin/consoleos-install"
 LOG = Path("/var/log/hexplay-installer.log")
-MIN_BYTES = 32 * 1024**3
+MIN_FREE = 32 * 1024**3
+MAX_INSTALL = 60 * 1024**3
+DISK_RE = re.compile(r"/dev/(?:sd[a-z]+|nvme\\d+n\\d+|mmcblk\\d+)$")
+EFI_GUID = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+
 
 def call(args, timeout=20):
-    return subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
+    try:
+        return subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(args, 1, "", str(exc))
+
 
 def boot_disk():
-    r = call(["findmnt", "-nro", "SOURCE", "/run/archiso/bootmnt"])
-    src = r.stdout.strip()
+    src = call(["findmnt", "-nro", "SOURCE", "/run/archiso/bootmnt"]).stdout.strip()
     if not src:
         return None
-    p = call(["lsblk", "-ndo", "PKNAME", src])
-    parent = p.stdout.strip()
-    return "/dev/" + parent if parent else (src if re.fullmatch(r"/dev/(sd[a-z]+|nvme\d+n\d+|mmcblk\d+)", src) else None)
+    parent = call(["lsblk", "-ndo", "PKNAME", src]).stdout.strip()
+    candidate = "/dev/" + parent if parent else src
+    return candidate if DISK_RE.fullmatch(candidate) else None
+
+
+def free_extent(device):
+    first = call(["sgdisk", "-F", device])
+    last = call(["sgdisk", "-E", device])
+    sector = call(["blockdev", "--getss", device])
+    try:
+        start, end, sector_size = int(first.stdout.strip()), int(last.stdout.strip()), int(sector.stdout.strip())
+        if first.returncode or last.returncode or sector.returncode or end < start or sector_size <= 0:
+            return None
+        return start, end, sector_size, (end - start + 1) * sector_size
+    except ValueError:
+        return None
+
 
 def candidates():
     live = boot_disk()
     if not live or not Path(live).exists():
-        raise RuntimeError("Cannot identify the live USB safely. No disks will be offered.")
-    r = call(["lsblk", "-J", "-b", "-o", "PATH,TYPE,SIZE,MODEL,TRAN,RM,MOUNTPOINTS"])
-    if r.returncode:
-        raise RuntimeError(r.stderr.strip() or "lsblk failed")
-    tree = json.loads(r.stdout).get("blockdevices", [])
-    result = []
-    for d in tree:
-        dev = d.get("path", "")
-        if d.get("type") != "disk" or dev == live or d.get("rm") or (d.get("tran") or "").lower() == "usb" or not re.fullmatch(r"/dev/[A-Za-z0-9]+", dev):
+        raise RuntimeError("Cannot identify the live USB safely. No installation disks will be offered.")
+    result = call(["lsblk", "-J", "-b", "-o",
+                   "PATH,TYPE,SIZE,MODEL,TRAN,RM,MOUNTPOINTS,PTTYPE,PARTLABEL,PARTTYPE,FSTYPE"])
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "lsblk failed")
+    tree = json.loads(result.stdout).get("blockdevices", [])
+    found = []
+
+    for disk in tree:
+        device = disk.get("path", "")
+        if (disk.get("type") != "disk" or device == live or disk.get("rm")
+                or (disk.get("tran") or "").lower() == "usb" or not DISK_RE.fullmatch(device)):
             continue
-        mounts = []
-        def walk(node):
-            m = node.get("mountpoints") or []
-            mounts.extend(x for x in m if x)
-            for child in node.get("children") or []:
-                walk(child)
-        walk(d)
-        if mounts:
+
+        children = disk.get("children") or []
+        mounted = []
+        for part in children:
+            mounted.extend(x for x in (part.get("mountpoints") or []) if x)
+        if mounted:
             continue
-        size = int(d.get("size") or 0)
-        if size < MIN_BYTES:
-            continue
-        result.append({
-            "device": dev, "model": (d.get("model") or "Unknown drive").strip(),
-            "size_bytes": size, "size": f"{size / 10**9:.0f} GB",
-            "transport": d.get("tran") or ("USB" if d.get("rm") else "Internal"),
-            "removable": bool(d.get("rm")), "boot_mode": "UEFI" if Path("/sys/firmware/efi").exists() else "Legacy BIOS",
-            "warning": "USB / removable drive" if d.get("rm") else ""
+
+        labels = {part.get("partlabel"): part for part in children}
+        existing_root = labels.get("Hexplay-Root")
+        existing_bios = labels.get("Hexplay-BIOS")
+        existing = bool(existing_root and existing_bios)
+        if existing:
+            available = int(existing_root.get("size") or 0)
+            free_text = f"{available / 1024**3:.1f} GiB (existing Hexplay partition)"
+            mode = "resume"
+        else:
+            if (disk.get("pttype") or "").lower() != "gpt":
+                continue
+            extent = free_extent(device)
+            if not extent:
+                continue
+            _, _, _, available = extent
+            if available < MIN_FREE:
+                continue
+            free_text = f"{available / 1024**3:.1f} GiB unallocated"
+            mode = "unallocated"
+
+        size = int(disk.get("size") or 0)
+        efi = any((part.get("parttype") or "").lower() == EFI_GUID for part in children)
+        found.append({
+            "device": device,
+            "model": (disk.get("model") or "Unknown drive").strip(),
+            "size": f"{size / 10**9:.0f} GB",
+            "free_space": free_text,
+            "free_bytes": available,
+            "partition_mode": mode,
+            "has_efi_partition": efi,
+            "transport": disk.get("tran") or "Internal",
+            "boot_mode": "UEFI" if Path("/sys/firmware/efi").exists() else "Legacy BIOS",
         })
-    return sorted(result, key=lambda x: (x["removable"], x["device"]))
+    return sorted(found, key=lambda item: item["device"])
+
 
 def main():
     if os.geteuid() != 0:
         raise RuntimeError("This helper must be started through pkexec.")
     if len(sys.argv) == 2 and sys.argv[1] == "--list-json":
-        print(json.dumps({"boot_mode": "UEFI" if Path("/sys/firmware/efi").exists() else "Legacy BIOS",
-                          "disks": candidates()}))
+        print(json.dumps({
+            "boot_mode": "UEFI" if Path("/sys/firmware/efi").exists() else "Legacy BIOS",
+            "disks": candidates(),
+        }))
         return 0
+
     if len(sys.argv) == 3 and sys.argv[1] == "--install":
         target = sys.argv[2]
-        if not re.fullmatch(r"/dev/[A-Za-z0-9]+", target):
-            raise RuntimeError("Invalid disk path.")
-        disks = candidates()
-        names = [d["device"] for d in disks]
-        if target not in names:
-            raise RuntimeError("That disk is no longer eligible. Refresh the disk list.")
-        # The legacy installer independently re-enumerates disks. Feed its exact
-        # menu selection and typed confirmation, never a shell-expanded command.
-        all_disks = [x for x, t in (line.split() for line in call(["lsblk", "-dpno", "NAME,TYPE"]).stdout.splitlines()) if t == "disk" and x != boot_disk()]
-        if target not in all_disks:
-            raise RuntimeError("Target disk changed during enumeration.")
-        index = all_disks.index(target) + 1
-        generated_root_password = secrets.token_urlsafe(24)
-        inputs = f"{index}\n{target}\n{generated_root_password}\n\n"
+        if not DISK_RE.fullmatch(target):
+            raise RuntimeError("Invalid whole-disk path.")
+        if target not in [item["device"] for item in candidates()]:
+            raise RuntimeError("The selected disk no longer has a safe Hexplay installation area. Refresh the disk list.")
+
         LOG.parent.mkdir(parents=True, exist_ok=True)
         with LOG.open("a", encoding="utf-8") as log:
-            log.write("\n===== Hexplay install target " + target + " =====\n")
-            p = subprocess.Popen([INSTALLER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, text=True, bufsize=1)
-            try:
-                p.stdin.write(inputs)
-                p.stdin.close()
-                for line in p.stdout:
-                    sys.stdout.write(line)
-                    sys.stdout.flush()
-                    log.write(line)
-                    log.flush()
-                rc = p.wait()
-            except BaseException:
-                p.kill()
-                p.wait()
-                raise
-        if rc:
-            raise RuntimeError(f"Installation stopped with exit code {rc}. The detailed log is at {LOG}.")
+            log.write(f"\\n===== Hexplay safe install: {target} at {datetime.now(timezone.utc).isoformat()} =====\\n")
+            process = subprocess.Popen([INSTALLER, target], stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True, bufsize=1)
+            for line in process.stdout:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                log.write(line)
+                log.flush()
+            code = process.wait()
+        if code:
+            raise RuntimeError(f"Installation stopped with exit code {code}. Detailed log: {LOG}")
         return 0
+
     raise RuntimeError("Unsupported installer operation.")
+
 
 if __name__ == "__main__":
     try:
