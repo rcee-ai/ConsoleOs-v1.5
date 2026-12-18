@@ -31,7 +31,7 @@ DEMO_FOUND = [
     {"name": "Neva", "path": "/demo/Neva", "exe": "Neva.exe", "size": "3.4 GB"},
     {"name": "Rain World", "path": "/demo/Rain World", "exe": "RainWorld.exe", "size": "6.8 GB"},
 ]
-DEMO_STORAGE = {"total": "256.0 GB", "free": "198.4 GB", "usedPct": 23, "games": [
+DEMO_STORAGE = {"total": "256.0 GB", "free": "198.4 GB", "usedPct": 23, "cacheSize": "320 MB", "games": [
     {"name": "Hollow Knight", "path": "/demo/hk", "size": "9.6 GB"},
     {"name": "Neva", "path": "/demo/neva", "size": "3.9 GB"},
     {"name": "Rain World", "path": "/demo/rw", "size": "7.3 GB"}]}
@@ -729,9 +729,31 @@ class Backend(QObject):
         for d in sorted(p for p in GAMES_DIR.iterdir() if p.is_dir()):
             size = self._tree_size(d) + self._tree_size(self._prefix_for(d))
             games.append({"name": d.name, "path": str(d), "size": self._fmt(size)})
+        cache_paths = [Path.home() / ".cache/thumbnails", Path.home() / ".cache/hexplay"]
+        cache_bytes = sum(self._tree_size(p) for p in cache_paths if p.is_dir() and not p.is_symlink())
         used = usage.total - usage.free
         self.storageScanned.emit({"total": self._fmt(usage.total), "free": self._fmt(usage.free),
-                                  "usedPct": round(100 * used / max(1, usage.total)), "games": games})
+                                  "usedPct": round(100 * used / max(1, usage.total)),
+                                  "cacheSize": self._fmt(cache_bytes), "games": games})
+
+    @Slot()
+    def cleanStorageCache(self):
+        if self.demo:
+            self.storageResult.emit(True, "Temporary Hexplay and thumbnail caches cleared (demo).")
+            return
+        def clean():
+            targets = [Path.home() / ".cache/thumbnails", Path.home() / ".cache/hexplay"]
+            removed = 0
+            for target in targets:
+                try:
+                    if target.is_dir() and not target.is_symlink():
+                        removed += self._tree_size(target)
+                        shutil.rmtree(target)
+                except OSError as exc:
+                    self.storageResult.emit(False, f"Couldn't clean {target.name}: {exc}")
+                    return
+            self.storageResult.emit(True, f"Cleared {self._fmt(removed)} of regenerable cache.")
+        threading.Thread(target=clean, daemon=True).start()
 
     @Slot(str)
     def deleteGame(self, path):
