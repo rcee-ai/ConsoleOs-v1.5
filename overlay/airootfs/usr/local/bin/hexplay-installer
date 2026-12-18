@@ -12,7 +12,7 @@ INSTALLER = "/usr/local/bin/consoleos-install"
 LOG = Path("/var/log/hexplay-installer.log")
 MIN_FREE = 32 * 1024**3
 MAX_INSTALL = 60 * 1024**3
-DISK_RE = re.compile(r"/dev/(?:sd[a-z]+|nvme\\d+n\\d+|mmcblk\\d+)$")
+DISK_RE = re.compile(r"/dev/(?:sd[a-z]+|nvme\d+n\d+|mmcblk\d+)$")
 EFI_GUID = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 
 
