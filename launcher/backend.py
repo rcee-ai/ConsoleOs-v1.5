@@ -72,6 +72,7 @@ class Backend(QObject):
     installerDone = Signal(bool, str)
     installerLog = Signal(str)
     appearanceChanged = Signal()
+    systemSettingsChanged = Signal()
     mediaChanged = Signal()
     wallpaperFilesChanged = Signal(list)
 
@@ -87,6 +88,9 @@ class Backend(QObject):
         self._battery, self._charging = -1, False
         self._volume, self._muted = 50, False
         self._controllers = 0
+        self._power_profile = "balanced"
+        self._brightness = -1
+        self._audio_outputs = []
         self._appearance_file = Path.home() / ".config/hexplay/appearance.json"
         self._wallpaper_dir = Path.home() / ".local/share/hexplay/wallpapers"
         self._wallpaper_preset = 0
@@ -114,6 +118,9 @@ class Backend(QObject):
     wallpaperPreset = Property(int, lambda s: s._wallpaper_preset, notify=appearanceChanged)
     wallpaperSource = Property(str, lambda s: s._wallpaper_source, notify=appearanceChanged)
     uiScale = Property(float, lambda s: s._ui_scale, notify=appearanceChanged)
+    powerProfile = Property(str, lambda s: s._power_profile, notify=systemSettingsChanged)
+    brightness = Property(int, lambda s: s._brightness, notify=systemSettingsChanged)
+    audioOutputs = Property(list, lambda s: s._audio_outputs, notify=systemSettingsChanged)
     windowedMode = Property(bool, lambda s: s.windowed, constant=True)
     skipIntro = Property(bool, lambda s: s.skip_intro, constant=True)
     liveSession = Property(bool, lambda s: Path("/run/archiso").exists(), constant=True)
@@ -445,6 +452,99 @@ class Backend(QObject):
         self.volumeChanged.emit()
         if not self.demo:
             threading.Thread(target=run, args=(["wpctl", "set-mute", SINK, "toggle"], 3), daemon=True).start()
+
+    # ---- hardware settings --------------------------------------------
+    @Slot()
+    def refreshSystemSettings(self):
+        if self.demo:
+            self._brightness = 65
+            self._audio_outputs = [{"id": "demo", "name": "Default audio output", "active": True}]
+            self.systemSettingsChanged.emit()
+            return
+        threading.Thread(target=self._read_system_settings, daemon=True).start()
+
+    def _read_system_settings(self):
+        rc, out = run(["brightnessctl", "-m"], 4)
+        if rc == 0 and out.strip():
+            fields = out.strip().split(",")
+            try:
+                self._brightness = round(100 * int(fields[2]) / max(1, int(fields[3])))
+            except (ValueError, IndexError):
+                self._brightness = -1
+        else:
+            self._brightness = -1
+
+        rc, out = run(["powerprofilesctl", "get"], 4)
+        if rc == 0 and out.strip() in ("power-saver", "balanced", "performance"):
+            self._power_profile = out.strip()
+
+        rc, out = run(["wpctl", "status", "-n"], 5)
+        outputs = []
+        in_sinks = False
+        for line in out.splitlines():
+            if "Sinks:" in line:
+                in_sinks = True
+                continue
+            if in_sinks and ("Sources:" in line or "Filters:" in line):
+                break
+            if not in_sinks:
+                continue
+            match = re.match(r"\\s*([* ])\\s*(\\d+)\\.\\s+(.+?)(?:\\s+\\[vol:.*\\])?$", line)
+            if match:
+                outputs.append({"id": match.group(2), "name": match.group(3).strip(), "active": match.group(1) == "*"})
+        self._audio_outputs = outputs
+        self.systemSettingsChanged.emit()
+
+    @Slot(int)
+    def setBrightness(self, percent):
+        value = max(1, min(100, int(percent)))
+        if self.demo:
+            self._brightness = value
+            self.systemSettingsChanged.emit()
+            return
+        def apply():
+            rc, out = run(["brightnessctl", "set", f"{value}%"], 5)
+            if rc == 0:
+                self._brightness = value
+                self.systemSettingsChanged.emit()
+            else:
+                self.toast.emit("Brightness control is unavailable on this display.")
+        threading.Thread(target=apply, daemon=True).start()
+
+    @Slot(str)
+    def setPowerProfile(self, profile):
+        if profile not in ("power-saver", "balanced", "performance"):
+            return
+        if self.demo:
+            self._power_profile = profile
+            self.systemSettingsChanged.emit()
+            return
+        def apply():
+            rc, _ = run(["powerprofilesctl", "set", profile], 8)
+            if rc == 0:
+                self._power_profile = profile
+                self.systemSettingsChanged.emit()
+                self.toast.emit("Power mode changed")
+            else:
+                self.toast.emit("Power profiles are unavailable on this PC.")
+        threading.Thread(target=apply, daemon=True).start()
+
+    @Slot(str)
+    def setAudioOutput(self, output_id):
+        if not str(output_id).isdigit():
+            return
+        if self.demo:
+            self._audio_outputs = [dict(item, active=item["id"] == output_id) for item in self._audio_outputs]
+            self.systemSettingsChanged.emit()
+            return
+        def apply():
+            rc, _ = run(["wpctl", "set-default", str(output_id)], 5)
+            if rc == 0:
+                self._read_system_settings()
+                self.toast.emit("Audio output changed")
+            else:
+                self.toast.emit("Couldn't change the audio output.")
+        threading.Thread(target=apply, daemon=True).start()
 
     # ---- power --------------------------------------------------------
     @Slot(str)
