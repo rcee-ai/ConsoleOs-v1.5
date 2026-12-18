@@ -45,10 +45,10 @@ Window {
             id: mark
             anchors.horizontalCenter: parent.horizontalCenter
             source: "../assets/hexplay-mark.svg"
-            sourceSize.width: 216
-            sourceSize.height: 216
-            width: 216
-            height: 216
+            sourceSize.width: 264
+            sourceSize.height: 264
+            width: 264
+            height: 264
             fillMode: Image.PreserveAspectFit
             smooth: true
             opacity: 0
@@ -66,7 +66,7 @@ Window {
             text: "HEXPLAY"
             color: "#ffffff"
             font.family: "Noto Sans"
-            font.pixelSize: 30
+            font.pixelSize: 34
             font.weight: Font.DemiBold
             font.letterSpacing: 7
             opacity: 0
@@ -80,6 +80,15 @@ Window {
             font.pixelSize: 10
             font.letterSpacing: 3
             opacity: 0.9
+        }
+
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "RCEE STUDIOS"
+            color: "#555b68"
+            font.family: "Noto Sans"
+            font.pixelSize: 9
+            font.letterSpacing: 3
         }
 
         Item {
