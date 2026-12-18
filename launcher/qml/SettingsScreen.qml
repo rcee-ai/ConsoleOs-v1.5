@@ -8,9 +8,9 @@ Item {
         { name: "Wi-Fi", glyph: "wifi" }, { name: "Bluetooth", glyph: "bt" },
         { name: "Display", glyph: "display" }, { name: "Personalisation", glyph: "image" },
         { name: "Volume", glyph: "volume" }, { name: "Add games", glyph: "plus" },
-        { name: "Storage", glyph: "disk" }, { name: "About", glyph: "info" }
+        { name: "Storage", glyph: "disk" }, { name: "Power", glyph: "power" }, { name: "About", glyph: "info" }
     ]
-    readonly property var panels: [wifi, bt, display, wallpapers, vol, games, storage, about]
+    readonly property var panels: [wifi, bt, display, wallpapers, vol, games, storage, power, about]
     readonly property var hints: kb.visible ? kb.hints
                                  : inPanel ? panels[section].hints
                                  : [{ b: "A", t: "Open" }, { b: "B", t: "Back" }]
@@ -109,7 +109,8 @@ Item {
             VolumePanel { id: vol; anchors.fill: parent; visible: root.section === 4 }
             GamesPanel { id: games; anchors.fill: parent; visible: root.section === 5 }
             StoragePanel { id: storage; anchors.fill: parent; visible: root.section === 6 }
-            AboutPanel { id: about; anchors.fill: parent; visible: root.section === 7 }
+            PowerPanel { id: power; anchors.fill: parent; visible: root.section === 7 }
+            AboutPanel { id: about; anchors.fill: parent; visible: root.section === 8 }
         }
     }
 
