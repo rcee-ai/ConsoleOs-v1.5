@@ -1,155 +1,154 @@
 #!/usr/bin/env bash
-# Installs ConsoleOS onto a whole disk. Run as root from the live ISO:
-#   Ctrl+Alt+F2, log in as root (no password), then: consoleos-install
-# ERASES the chosen disk completely. Needs internet (it downloads the packages).
-set -euo pipefail
+# Installs Hexplay only into a verified unallocated GPT extent.
+# Existing Windows/data partitions are never wiped or reformatted.
+set -Eeuo pipefail
 
-[[ $EUID -eq 0 ]] || { echo "Run as root."; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "Run through pkexec as root."; exit 1; }
+[[ $# -eq 1 ]] || { echo "Usage: consoleos-install /dev/DISK"; exit 1; }
+DISK="$(readlink -f "$1")"
+[[ "$DISK" =~ ^/dev/(sd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)$ ]] || { echo "Refusing non-disk target: $DISK"; exit 1; }
 PKGLIST=/opt/consoleos/install-packages.txt
-[[ -f $PKGLIST ]] || { echo "Missing $PKGLIST. Run this from the ConsoleOS live ISO."; exit 1; }
+[[ -f "$PKGLIST" ]] || { echo "Missing install package list. Run this from the Hexplay live ISO."; exit 1; }
 MNT=/mnt/consoleos-target
-UEFI=0; [[ -d /sys/firmware/efi ]] && UEFI=1
+LOG=/var/log/hexplay-installer.log
+UEFI=0
+[[ -d /sys/firmware/efi ]] && UEFI=1
 
 cleanup() { umount -R "$MNT" 2>/dev/null || true; }
 trap cleanup EXIT
 
-echo "== ConsoleOS installer =="
-echo "Boot mode: $([[ $UEFI == 1 ]] && echo UEFI || echo 'BIOS (legacy)')"
+fail() { echo "ERROR: $*" >&2; exit 1; }
 
-# --- internet -------------------------------------------------------------
-echo "Checking internet..."
-if ! curl -fsI --max-time 8 https://geo.mirror.pkgbuild.com >/dev/null; then
-    echo "No internet. Connect first (wired works automatically; for Wi-Fi run: nmtui), then run this again."
-    exit 1
-fi
-echo "Waiting for the package keyring to be ready..."
-for _ in $(seq 1 90); do systemctl is-active --quiet pacman-init.service && break; sleep 1; done
+echo "== Hexplay safe installer =="
+echo "Live boot mode: $([[ $UEFI == 1 ]] && echo UEFI || echo 'Legacy BIOS')"
+echo "Target disk: $DISK"
+echo "Policy: preserve all existing partitions; install only in unallocated space."
 
-# --- choose a disk (never the USB stick we booted from) ---------------------
-boot_src="$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
-boot_disk=""; [[ -n $boot_src ]] && boot_disk="/dev/$(lsblk -no PKNAME "$boot_src" 2>/dev/null | head -n1)"
-if [[ -z $boot_disk || ! -b $boot_disk ]]; then
-    echo "Cannot safely identify the USB/live boot disk. Refusing to show install targets."
-    echo "This protects the USB containing the running installer from being erased."
-    exit 1
-fi
-mapfile -t disks < <(lsblk -dpno NAME,TYPE | awk '$2=="disk"{print $1}' | grep -v '^/dev/zram' | grep -vx "$boot_disk" || true)
-((${#disks[@]})) || { echo "No installable disks found."; exit 1; }
-echo
-echo "Disks:"
-for i in "${!disks[@]}"; do
-    printf '  %d) %s\n' "$((i+1))" "$(lsblk -dpno NAME,SIZE,MODEL "${disks[$i]}")"
+[[ -b "$DISK" ]] || fail "Target disk does not exist."
+boot_src="$(findmnt -nro SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
+boot_parent=""
+[[ -n "$boot_src" ]] && boot_parent="$(lsblk -ndo PKNAME "$boot_src" 2>/dev/null | head -n1)"
+boot_disk=""
+[[ -n "$boot_parent" ]] && boot_disk="/dev/$boot_parent"
+[[ "$DISK" != "$boot_disk" ]] || fail "Refusing to install onto the live USB."
+
+for cmd in lsblk findmnt swapon sgdisk partprobe udevadm blockdev mkfs.ext4 pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "Required command is missing: $cmd"
 done
-read -rp "Install on which disk number? " n
-[[ $n =~ ^[0-9]+$ ]] && ((n>=1 && n<=${#disks[@]})) || { echo "Invalid choice."; exit 1; }
-DISK="${disks[$((n-1))]}"
-echo
-lsblk "$DISK"
-echo
-echo "EVERYTHING on $DISK will be erased (including any Windows or other system on it)."
-read -rp "Type the disk name ($DISK) to confirm: " ans
-[[ $ans == "$DISK" ]] || { echo "Cancelled."; exit 1; }
 
-read -rp "Set a root password for the debug shell: " -s ROOTPW; echo
-[[ -n $ROOTPW ]] || { echo "Password can't be empty."; exit 1; }
+[[ "$(lsblk -dnro TYPE "$DISK")" == "disk" ]] || fail "Selected path is not a whole disk."
+[[ "$(lsblk -dnro PTTYPE "$DISK" | tr '[:upper:]' '[:lower:]')" == "gpt" ]] || fail "This safe installer requires an existing GPT partition table. No changes made."
 
-read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip): " CC
-CC="${CC^^}"; [[ -z $CC || $CC =~ ^[A-Z]{2}$ ]] || { echo "Country code must be 2 letters."; exit 1; }
-
-# --- preflight checks: do not touch the disk until every check passes -------
-for cmd in lsblk findmnt swapon wipefs sgdisk partprobe udevadm blockdev mkfs.ext4 mkfs.fat pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
-    command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
-done
 if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
-    echo "Refusing to install: $DISK or one of its partitions is mounted."
-    echo "Unmount its partitions and run the installer again."
-    exit 1
+    fail "A partition on $DISK is mounted. Unmount it before installing."
 fi
 while read -r swapdev; do
-    [[ -n $swapdev ]] || continue
+    [[ -n "$swapdev" ]] || continue
     if lsblk -nrpo NAME "$DISK" | grep -Fxq "$swapdev"; then
-        echo "Refusing to install: $swapdev is active swap. Run swapoff first."
-        exit 1
+        fail "$swapdev is active swap. Disable it before installing."
     fi
 done < <(swapon --noheadings --raw --output NAME 2>/dev/null || true)
-disk_bytes="$(blockdev --getsize64 "$DISK")"
-(( disk_bytes >= 32 * 1024 * 1024 * 1024 )) || { echo "Disk is smaller than the 32 GiB minimum."; exit 1; }
 
+# Preflight network and packages BEFORE changing the partition table.
+echo "Checking internet and package availability..."
+curl -fsI --max-time 10 https://geo.mirror.pkgbuild.com >/dev/null || fail "No internet connection. Disk has not been modified."
+for _ in $(seq 1 90); do systemctl is-active --quiet pacman-init.service && break; sleep 1; done
 mapfile -t PKGS < "$PKGLIST"
-(("${#PKGS[@]}" > 0)) || { echo "The installation package list is empty."; exit 1; }
-echo "Checking that all target packages are available before erasing anything..."
+(("${#PKGS[@]}" > 0)) || fail "The install package list is empty."
 if ! pacman -Sp --noconfirm -C /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
     cat /tmp/hexplay-package-preflight.log
-    echo "Package preflight failed. The disk has NOT been modified."
-    exit 1
+    fail "Package preflight failed. The disk has not been modified."
 fi
 
-# --- partition + format -----------------------------------------------------
-p=""; [[ $DISK == *[0-9] ]] && p="p"
-echo "== Partitioning $DISK"
-umount -R "$MNT" 2>/dev/null || true
-wipefs -af "$DISK" >/dev/null
-sgdisk -Zo "$DISK" >/dev/null
-if ((UEFI)); then
-    sgdisk -n1:0:+512M -t1:EF00 -c1:ConsoleOS-EFI "$DISK" >/dev/null
-    sgdisk -n2:0:0     -t2:8300 -c2:ConsoleOS     "$DISK" >/dev/null
-    EFI="${DISK}${p}1"; ROOT="${DISK}${p}2"
+# Resume safely if a previous interrupted attempt already created our two labelled partitions.
+ROOT="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-Root"{print $1; exit}')"
+BIOS_PART="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-BIOS"{print $1; exit}')"
+if [[ -n "$ROOT" && -n "$BIOS_PART" ]]; then
+    echo "Found existing Hexplay partitions. Reusing only Hexplay-Root; other partitions remain untouched."
+    root_bytes="$(blockdev --getsize64 "$ROOT")"
+    (( root_bytes >= 30 * 1024 * 1024 * 1024 )) || fail "Existing Hexplay root partition is smaller than 30 GiB."
 else
-    sgdisk -n1:0:+1M   -t1:EF02 -c1:biosboot "$DISK" >/dev/null
-    sgdisk -n2:0:0     -t2:8300 -c2:ConsoleOS "$DISK" >/dev/null
-    ROOT="${DISK}${p}2"
+    [[ -z "$ROOT" && -z "$BIOS_PART" ]] || fail "Found an incomplete Hexplay partition set. Refusing to guess; no partitions will be changed."
+    first="$(sgdisk -F "$DISK")"
+    last="$(sgdisk -E "$DISK")"
+    sector_size="$(blockdev --getss "$DISK")"
+    [[ "$first" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ && "$sector_size" =~ ^[0-9]+$ ]] || fail "Could not determine a contiguous unallocated GPT extent."
+    (( last >= first && sector_size > 0 )) || fail "No usable unallocated GPT extent found."
+    free_sectors=$((last - first + 1))
+    bios_sectors=$(((2 * 1024 * 1024 + sector_size - 1) / sector_size))
+    max_sectors=$(((60 * 1024 * 1024 * 1024) / sector_size))
+    min_sectors=$(((32 * 1024 * 1024 * 1024) / sector_size))
+    alloc_sectors=$free_sectors
+    (( alloc_sectors > max_sectors )) && alloc_sectors=$max_sectors
+    (( alloc_sectors >= min_sectors && alloc_sectors > bios_sectors )) || fail "Largest contiguous unallocated area is smaller than the required 32 GiB. No changes made."
+    bios_end=$((first + bios_sectors - 1))
+    root_start=$((bios_end + 1))
+    root_end=$((first + alloc_sectors - 1))
+    echo "Unallocated extent: sectors $first-$last"
+    echo "Allocating at most 60 GiB inside that extent; all existing partitions remain unchanged."
+    echo "Creating 2 MiB BIOS boot partition and Hexplay root partition..."
+    sgdisk --new=0:"$first":"$bios_end" --typecode=0:EF02 --change-name=0:Hexplay-BIOS "$DISK"
+    sgdisk --new=0:"$root_start":"$root_end" --typecode=0:8300 --change-name=0:Hexplay-Root "$DISK"
+    sgdisk -v "$DISK"
+    partprobe "$DISK"
+    udevadm settle
+    sleep 2
+    ROOT="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-Root"{print $1; exit}')"
+    BIOS_PART="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-BIOS"{print $1; exit}')"
+    [[ -b "$ROOT" && -b "$BIOS_PART" ]] || fail "The new Hexplay partitions did not appear after partition-table refresh."
 fi
-partprobe "$DISK"; sleep 2; udevadm settle
-((UEFI)) && mkfs.fat -F32 -n CONSOLEEFI "$EFI" >/dev/null
-mkfs.ext4 -F -L consoleos "$ROOT" >/dev/null
+
+# Final guard: only the explicitly labelled Hexplay root partition is formatted.
+[[ "$(lsblk -dnro PKNAME "$ROOT")" == "$(basename "$DISK")" ]] || fail "Hexplay root partition is not on the selected disk."
+[[ "$(lsblk -dnro PARTLABEL "$ROOT")" == "Hexplay-Root" ]] || fail "Root partition label verification failed."
+[[ "$(lsblk -dnro PARTLABEL "$BIOS_PART")" == "Hexplay-BIOS" ]] || fail "BIOS boot partition label verification failed."
+[[ -z "$(lsblk -nrpo MOUNTPOINT "$ROOT")" ]] || fail "Hexplay root partition is mounted."
+
+echo "Formatting only $ROOT (Hexplay-Root). Existing Windows partitions will not be formatted."
+mkfs.ext4 -F -L HEXPLAY "$ROOT"
 mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
-if ((UEFI)); then mkdir -p "$MNT/boot"; mount "$EFI" "$MNT/boot"; fi
 
-# --- install packages ---------------------------------------------------------
-echo "== Downloading and installing packages (this takes a while)"
+echo "Installing packages to Hexplay root..."
 pacstrap -C /opt/consoleos/pacman.conf -K "$MNT" "${PKGS[@]}"
 cp /opt/consoleos/pacman.conf "$MNT/etc/pacman.conf"
 cp /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
-sed -i 's/\brelatime\b/noatime/' "$MNT/etc/fstab"     # fewer writes, faster, easier on SSDs
+sed -i 's/\\brelatime\\b/noatime/' "$MNT/etc/fstab"
 
-# --- ConsoleOS files (the same ones the live ISO uses) ------------------------
-echo "== Installing the console UI"
+echo "Installing Hexplay system files..."
 cp -a /opt/consoleos "$MNT/opt/"
 rm -f "$MNT/opt/consoleos/install-packages.txt"
-while read -r f; do                              # every system file from the live image's overlay
-    mkdir -p "$MNT/$(dirname "$f")"
-    cp -a "/$f" "$MNT/$f"
+while read -r file; do
+    [[ -n "$file" ]] || continue
+    mkdir -p "$MNT/$(dirname "$file")"
+    cp -a "/$file" "$MNT/$file"
 done < /opt/consoleos/system-files.txt
-rm -f "$MNT/opt/consoleos/system-files.txt"
 chmod 0440 "$MNT/etc/sudoers.d/consoleos"
-mkdir -p "$MNT/home/console"                    # ownership is fixed at boot (tmpfiles)
+mkdir -p "$MNT/home/console"
 
-# --- system settings ----------------------------------------------------------
-echo "== Configuring"
+echo "Configuring system services..."
 arch-chroot "$MNT" ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$MNT/etc/locale.gen"
 arch-chroot "$MNT" locale-gen >/dev/null
 echo "LANG=en_US.UTF-8" > "$MNT/etc/locale.conf"
 echo "KEYMAP=us" > "$MNT/etc/vconsole.conf"
-echo "root:$ROOTPW" | arch-chroot "$MNT" chpasswd
+arch-chroot "$MNT" passwd -l root >/dev/null 2>&1 || true
 arch-chroot "$MNT" systemctl enable NetworkManager.service bluetooth.service earlyoom.service nftables.service fstrim.timer >/dev/null 2>&1
-[[ -n $CC ]] && echo "options cfg80211 ieee80211_regdom=$CC" > "$MNT/etc/modprobe.d/cfg80211.conf"
 arch-chroot "$MNT" systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1
 
-# --- bootloader ---------------------------------------------------------------
-echo "== Installing the bootloader"
+echo "Installing Legacy BIOS GRUB without touching the Windows EFI partition..."
+arch-chroot "$MNT" grub-install --target=i386-pc "$DISK"
 sed -i -e 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 vt.global_cursor_default=0"/' \
-       -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=2/' "$MNT/etc/default/grub"
-if ((UEFI)); then
-    arch-chroot "$MNT" grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=ConsoleOS --removable
-else
-    arch-chroot "$MNT" grub-install --target=i386-pc "$DISK"
-fi
+       -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=5/' "$MNT/etc/default/grub"
 arch-chroot "$MNT" grub-mkconfig -o /boot/grub/grub.cfg
 
 sync
 echo
-echo "== Done. ConsoleOS is installed on $DISK."
-echo "Remove the USB stick / ISO, then type: reboot"
+echo "== Hexplay installation completed on $DISK =="
+echo "Hexplay root: $ROOT"
+echo "Only the labelled Hexplay partition was formatted. Existing partitions were preserved."
+echo "Remove the live USB and reboot."
+if lsblk -nrpo PARTTYPE "$DISK" | grep -qi "$EFI_GUID"; then
+    echo "NOTE: An EFI System Partition exists on this disk. This Legacy BIOS installation cannot chainload a UEFI-only Windows installation on a Legacy-only PC. Windows EFI files were preserved; use a UEFI-capable machine/firmware to boot Windows."
+fi
