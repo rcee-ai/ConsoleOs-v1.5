@@ -56,7 +56,10 @@ while true; do
     log "fontconfig DejaVu Sans: $(fc-match 'DejaVu Sans' 2>&1 | head -n 1)"
 
     started=$SECONDS
-    # Hexplay is a native Qt Wayland app. Disable Cage Xwayland here: it is not\n    # needed for the shell UI and can crash on older Intel graphics platforms.\n    # X11 game compatibility can be provided separately by the game runtime.\n    cage -d -s -x -- python3 /opt/consoleos/launcher/main.py >>"$LOG" 2>&1 &
+    # Hexplay is a native Qt Wayland app. Disable Cage Xwayland here: it is not
+    # needed for the shell UI and can crash on older Intel graphics platforms.
+    # X11 game compatibility can be provided separately by the game runtime.
+    cage -d -s -x -- python3 /opt/consoleos/launcher/main.py >>"$LOG" 2>&1 &
     pid=$!
 
     waited=0
