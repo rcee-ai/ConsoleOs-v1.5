@@ -508,17 +508,19 @@ class Backend(QObject):
         preferred = "balanced" if self._has_battery() else "performance"
         rc, out = run(["powerprofilesctl", "get"], 4)
         current = out.strip() if rc == 0 else ""
-        if preferred == "performance" and current != "performance":
-            rc, _ = run(["powerprofilesctl", "set", "performance"], 8)
+        if current != preferred:
+            rc, _ = run(["powerprofilesctl", "set", preferred], 8)
             if rc != 0:
-                self._apply_power_fallback("performance")
-        elif preferred == "balanced" and not current:
-            rc, _ = run(["powerprofilesctl", "set", "balanced"], 8)
-            if rc != 0:
-                self._apply_power_fallback("balanced")
+                self._apply_power_fallback(preferred)
         rc, out = run(["powerprofilesctl", "get"], 4)
-        self._power_profile = (out.strip() if rc == 0 and out.strip() in
-                               ("power-saver", "balanced", "performance") else preferred)
+        if rc == 0 and out.strip() in ("power-saver", "balanced", "performance"):
+            self._power_profile = out.strip()
+        else:
+            try:
+                saved = Path("/run/hexplay-power-profile").read_text().strip()
+            except OSError:
+                saved = ""
+            self._power_profile = saved if saved in ("power-saver", "balanced", "performance") else preferred
 
         rc, out = run(["wpctl", "status", "-n"], 5)
         outputs = []
