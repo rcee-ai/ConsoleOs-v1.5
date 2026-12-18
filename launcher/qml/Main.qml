@@ -26,6 +26,7 @@ Window {
         if (power.visible) power.handleKey(k)
         else if (screen === "settings") settings.handleKey(k)
         else if (screen === "installer") installer.handleKey(k)
+        else if (screen === "mygames" || screen === "media" || screen === "library") collection.handleKey(k)
         else home.handleKey(k)
     }
 
@@ -106,7 +107,18 @@ Window {
             }
             onSettingsRequested: { settings.reset(); win.screen = "settings" }
             onMessageRequested: (message) => toast.show(message)
+            onSectionRequested: (sectionName) => { win.screen = sectionName; if (sectionName === "mygames") backend.refreshGames(); else backend.scanMedia() }
             onPowerRequested: power.open()
+        }
+        CollectionScreen {
+            id: collection
+            anchors { fill: parent; leftMargin: Theme.px(140); rightMargin: Theme.px(140); topMargin: Theme.px(120); bottomMargin: Theme.px(110) }
+            mode: win.screen
+            title: win.screen === "mygames" ? "My games" : win.screen === "media" ? "Media" : "Library"
+            items: win.screen === "mygames" ? backend.games : win.screen === "media" ? backend.media : backend.games.concat(backend.media)
+            visible: win.screen === "mygames" || win.screen === "media" || win.screen === "library"
+            onActivated: (item) => { if (item.kind === "media") backend.openMedia(item.path); else if (item.gid !== undefined) backend.launch(item.gid) }
+            onClosed: win.screen = "home"
         }
         SettingsScreen {
             id: settings
