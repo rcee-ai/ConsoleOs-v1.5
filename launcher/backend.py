@@ -681,7 +681,7 @@ class Backend(QObject):
             pass
         _, volumes = run(["gio", "mount", "-li"], 8)
         # Mount detected Android MTP volumes so the console browser can index their images.
-        for uri in re.findall(r"activation_root=(mtp://[^\\s]+)", volumes):
+        for uri in re.findall(r"activation_root=(mtp://[^\s]+)", volumes):
             run(["gio", "mount", uri], 12)
         for base in (Path(f"/run/user/{os.getuid()}/gvfs"), Path("/run/media") / os.environ.get("USER", "")):
             if base.is_dir():
