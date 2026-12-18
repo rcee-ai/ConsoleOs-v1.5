@@ -1,2 +1,5 @@
 # The console user may run exactly one command as root: the system updater.
 console ALL=(root) NOPASSWD: /usr/local/bin/consoleos-update
+
+# The helper validates a single allowlisted profile before changing CPU sysfs controls.
+console ALL=(root) NOPASSWD: /usr/local/bin/hexplay-power *
