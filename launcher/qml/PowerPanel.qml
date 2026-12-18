@@ -3,10 +3,12 @@ import QtQuick
 Item {
     id: p
     property int index: 1
-    readonly property var profiles: [
+    readonly property var profiles: backend.hasBattery ? [
         { id: "power-saver", name: "Power saver", detail: "Reduce power use and heat. Best for battery life." },
-        { id: "balanced", name: "Balanced", detail: "A practical balance between performance and power use." },
-        { id: "performance", name: "Performance", detail: "Prioritise responsiveness when the hardware supports it." }
+        { id: "balanced", name: "Balanced", detail: "A practical balance between performance and battery life." },
+        { id: "performance", name: "Performance", detail: "Prioritise responsiveness when plugged in." }
+    ] : [
+        { id: "performance", name: "Maximum performance", detail: "Desktop detected. Hexplay keeps this system in maximum-performance mode." }
     ]
     readonly property var hints: [
         { b: "Up / Down", t: "Choose power mode" },
@@ -34,7 +36,7 @@ Item {
         spacing: Theme.px(18)
         Text { text: "Power"; color: Theme.text; font.family: Theme.family; font.pixelSize: Theme.px(38); font.bold: true }
         Text {
-            text: "Choose how Hexplay balances performance, heat and energy use."
+            text: backend.hasBattery ? "Choose how Hexplay balances performance, heat and battery life." : "No battery detected. This system uses maximum performance automatically."
             color: Theme.dim; font.family: Theme.family; font.pixelSize: Theme.px(18); wrapMode: Text.WordWrap; width: parent.width
         }
         Repeater {
