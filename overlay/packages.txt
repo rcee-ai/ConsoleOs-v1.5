@@ -12,6 +12,7 @@ qt6-multimedia-ffmpeg
 mpv
 gvfs
 gvfs-mtp
+gvfs-afc
 noto-fonts
 ttf-liberation
 fontconfig
