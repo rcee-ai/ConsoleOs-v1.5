@@ -114,8 +114,8 @@ fi
 
 # Final guard: only the explicitly labelled Hexplay root partition is formatted.
 [[ "$(lsblk -dnro PKNAME "$ROOT")" == "$(basename "$DISK")" ]] || fail "Hexplay root partition is not on the selected disk."
-[[ "$(lsblk -dnro PARTLABEL "$ROOT")" == "Hexplay-Root" ]] || fail "Root partition label verification failed."
 if [[ "$PTTYPE" == "gpt" ]]; then
+    [[ "$(lsblk -dnro PARTLABEL "$ROOT")" == "Hexplay-Root" ]] || fail "Root partition label verification failed."
     [[ -b "$BIOS_PART" && "$(lsblk -dnro PARTLABEL "$BIOS_PART")" == "Hexplay-BIOS" ]] || fail "BIOS boot partition label verification failed."
 fi
 [[ -z "$(lsblk -nrpo MOUNTPOINT "$ROOT")" ]] || fail "Hexplay root partition is mounted."
