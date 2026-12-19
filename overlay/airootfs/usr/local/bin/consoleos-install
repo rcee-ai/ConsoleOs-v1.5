@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Installs Hexplay onto a whole disk. Run from the Hexplay live ISO.
-# The graphical installer supplies --target; the interactive mode remains for recovery/debug use.
-# ERASES the chosen disk completely. Needs internet (it downloads the packages).
+# Installs Hexplay into the largest existing unallocated GPT region. Existing partitions are preserved.
+# Requires a GPT disk with at least 32 GiB of contiguous free space. Needs internet.
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Run as root."; exit 1; }
@@ -73,14 +72,14 @@ fi
 echo
 lsblk "$DISK"
 echo
-echo "EVERYTHING on $DISK will be erased (including any Windows or other system on it)."
+echo "Hexplay will use only unallocated space on $DISK. Existing partitions will be preserved."
 if [[ -z "$TARGET_ARG" ]]; then
-    read -rp "Type the disk name ($DISK) to confirm: " ans
+    read -rp "Type the disk name ($DISK) to confirm the free-space install: " ans
     [[ $ans == "$DISK" ]] || { echo "Cancelled."; exit 1; }
     read -rp "Set a root password for the debug shell: " -s ROOTPW; echo
     [[ -n $ROOTPW ]] || { echo "Password can't be empty."; exit 1; }
 else
-    echo "Target was selected and confirmed in the Hexplay installer."
+    echo "Target disk was selected in the Hexplay installer; only unallocated space will be used."
     ROOTPW=""
 fi
 
@@ -88,7 +87,7 @@ read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip
 CC="${CC^^}"; [[ -z $CC || $CC =~ ^[A-Z]{2}$ ]] || { echo "Country code must be 2 letters."; exit 1; }
 
 # --- preflight checks: do not touch the disk until every check passes -------
-for cmd in lsblk findmnt swapon wipefs sgdisk partprobe udevadm blockdev mkfs.ext4 mkfs.fat pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
+for cmd in lsblk findmnt swapon sgdisk blkid partprobe udevadm blockdev mkfs.ext4 mkfs.fat pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
 done
 if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
@@ -109,29 +108,68 @@ disk_bytes="$(blockdev --getsize64 "$DISK")"
 mapfile -t PKGS < "$PKGLIST"
 (("${#PKGS[@]}" > 0)) || { echo "The installation package list is empty."; exit 1; }
 echo "Checking that all target packages are available before erasing anything..."
-if ! pacman -Sp --noconfirm -C /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
+if ! pacman -Sp --noconfirm --config /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
     cat /tmp/hexplay-package-preflight.log
     echo "Package preflight failed. The disk has NOT been modified."
     exit 1
 fi
 
-# --- partition + format -----------------------------------------------------
-p=""; [[ $DISK == *[0-9] ]] && p="p"
-echo "== Partitioning $DISK"
-umount -R "$MNT" 2>/dev/null || true
-wipefs -af "$DISK" >/dev/null
-sgdisk -Zo "$DISK" >/dev/null
-if ((UEFI)); then
-    sgdisk -n1:0:+512M -t1:EF00 -c1:Hexplay-EFI "$DISK" >/dev/null
-    sgdisk -n2:0:0     -t2:8300 -c2:Hexplay     "$DISK" >/dev/null
-    EFI="${DISK}${p}1"; ROOT="${DISK}${p}2"
-else
-    sgdisk -n1:0:+1M   -t1:EF02 -c1:biosboot "$DISK" >/dev/null
-    sgdisk -n2:0:0     -t2:8300 -c2:Hexplay "$DISK" >/dev/null
-    ROOT="${DISK}${p}2"
+# --- allocate only in existing unallocated space ---------------------------
+# Never erase signatures or recreate the partition table. This installer accepts
+# GPT only; converting an MBR disk automatically would risk existing partitions.
+echo "== Checking free space on $DISK"
+PTTYPE="$(blkid -p -s PTTYPE -o value "$DISK" 2>/dev/null || true)"
+if [[ "$PTTYPE" != "gpt" ]]; then
+    echo "Unsupported partition table: ${PTTYPE:-unknown}. No changes made."
+    echo "This safe installer currently requires GPT. Do not convert the disk here."
+    exit 1
 fi
-partprobe "$DISK"; sleep 2; udevadm settle
-((UEFI)) && mkfs.fat -F32 -n HEXPLAYEFI "$EFI" >/dev/null
+if ! sgdisk -v "$DISK" >/tmp/hexplay-gpt-check.log 2>&1; then
+    cat /tmp/hexplay-gpt-check.log
+    echo "GPT validation failed. No changes made."
+    exit 1
+fi
+FREE_FIRST="$(sgdisk -F "$DISK" 2>/dev/null | tr -d '[:space:]')"
+FREE_LAST="$(sgdisk -E "$DISK" 2>/dev/null | tr -d '[:space:]')"
+[[ "$FREE_FIRST" =~ ^[0-9]+$ && "$FREE_LAST" =~ ^[0-9]+$ && "$FREE_LAST" -gt "$FREE_FIRST" ]] || {
+    echo "No contiguous unallocated GPT region found. No changes made."; exit 1;
+}
+SECTOR_SIZE="$(blockdev --getss "$DISK")"
+ALIGN_SECTORS=$((1024 * 1024 / SECTOR_SIZE))
+(( ALIGN_SECTORS > 0 )) || { echo "Unsupported disk sector size. No changes made."; exit 1; }
+START=$(( ((FREE_FIRST + ALIGN_SECTORS - 1) / ALIGN_SECTORS) * ALIGN_SECTORS ))
+if ((UEFI)); then
+    BOOT_SECTORS=$((512 * 1024 * 1024 / SECTOR_SIZE))
+    BOOT_TYPE="EF00"; BOOT_NAME="Hexplay-EFI"
+else
+    BOOT_SECTORS=$((1024 * 1024 / SECTOR_SIZE))
+    BOOT_TYPE="EF02"; BOOT_NAME="Hexplay-BIOS-boot"
+fi
+BOOT_END=$((START + BOOT_SECTORS - 1))
+ROOT_START=$(( ((BOOT_END + 1 + ALIGN_SECTORS - 1) / ALIGN_SECTORS) * ALIGN_SECTORS ))
+ROOT_SECTORS=$((FREE_LAST - ROOT_START + 1))
+MIN_ROOT_SECTORS=$((30 * 1024 * 1024 * 1024 / SECTOR_SIZE))
+if ((ROOT_SECTORS < MIN_ROOT_SECTORS)); then
+    echo "Largest free region is too small. Need 512 MiB boot space plus at least 30 GiB root space. No changes made."
+    exit 1
+fi
+MAX_PART="$(sgdisk -p "$DISK" | awk '/^[[:space:]]*[0-9]+[[:space:]]/ { if ($1+0>m) m=$1+0 } END { print m+0 }')"
+BOOT_PART=$((MAX_PART + 1)); ROOT_PART=$((MAX_PART + 2))
+if ((ROOT_PART > 128)); then echo "GPT partition table has no free entry slots. No changes made."; exit 1; fi
+p=""; [[ "$DISK" == *[0-9] ]] && p="p"
+EFI=""; ROOT="${DISK}${p}${ROOT_PART}"
+echo "Using free sectors $START-$FREE_LAST; existing partitions will not be formatted."
+umount -R "$MNT" 2>/dev/null || true
+sgdisk -n "${BOOT_PART}:${START}:${BOOT_END}" -t "${BOOT_PART}:${BOOT_TYPE}" -c "${BOOT_PART}:${BOOT_NAME}" "$DISK" >/dev/null
+sgdisk -n "${ROOT_PART}:${ROOT_START}:${FREE_LAST}" -t "${ROOT_PART}:8300" -c "${ROOT_PART}:Hexplay" "$DISK" >/dev/null
+partprobe "$DISK"; udevadm settle
+for _ in $(seq 1 10); do [[ -b "$ROOT" ]] && break; sleep 1; done
+[[ -b "$ROOT" ]] || { echo "New Hexplay partition did not appear. Stop and inspect the disk; do not retry."; exit 1; }
+if ((UEFI)); then
+    EFI="${DISK}${p}${BOOT_PART}"
+    [[ -b "$EFI" ]] || { echo "EFI partition did not appear. Stop and inspect the disk."; exit 1; }
+    mkfs.fat -F32 -n HEXPLAYEFI "$EFI" >/dev/null
+fi
 mkfs.ext4 -F -L hexplay "$ROOT" >/dev/null
 mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
