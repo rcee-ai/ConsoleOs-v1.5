@@ -54,7 +54,17 @@ Real hardware: write the ISO to a USB stick with Ventoy, Rufus (DD mode) or `sud
 
 ## 3. Install it to a disk (needed to keep games)
 
-The ISO on its own is a live image: it forgets everything on reboot. To keep your games, install it:
+The recommended method is the controller-operated **Install Hexplay** option on the live home screen:
+
+1. Boot the ISO and choose **Install Hexplay**.
+2. Select the internal HDD or SSD. USB/removable drives, the live boot drive, mounted drives, and disks smaller than 32 GiB are excluded.
+3. Review the selected drive and confirm. The entire selected disk is erased.
+4. Keep the machine connected to the internet while Hexplay installs the system and bootloader.
+5. When installation completes, shut down, remove the USB stick / ISO, then start the computer.
+
+The graphical installer passes the exact selected device path to the installer, which validates it again before partitioning. It supports UEFI (EFI system partition + GRUB) and Legacy BIOS (GPT BIOS-boot partition + GRUB). It locks the root account on this graphical install; use the live USB for recovery and maintenance that requires a root shell.
+
+A terminal-based installer remains available for debugging:
 
 1. Boot the ISO. In a VM, first add a **virtual disk of 60 GB or more** (more room for games is better).
 2. Press **Ctrl+Alt+F2** (VirtualBox: Input > Keyboard > Insert Ctrl-Alt-F2) to get a text login.
@@ -66,7 +76,7 @@ The ISO on its own is a live image: it forgets everything on reboot. To keep you
    (a VM's network works automatically; for Wi-Fi run `nmtui` first).
 5. When it says Done: remove the ISO (VirtualBox: Devices > Optical Drives > Remove disk from virtual drive), then type `reboot`.
 
-**It erases the whole disk it installs to.** On a real PC use a spare drive, never the one that holds Windows.
+**Both installation methods erase the whole target disk.** On a real PC use a spare drive, never the one that holds Windows.
 Try it in a VM with a fresh virtual disk first: the installer was written without being run on real hardware.
 
 ## 4. Adding your Windows games from a flash drive
@@ -93,8 +103,8 @@ ConsoleOS configures it for a game console:
 | Memory | Swap lives in compressed RAM (zram, zstd, up to 4 GB): fast, no SSD wear. `earlyoom` kills the biggest memory hog (the game) before the system freezes, never the UI. Kernel memory settings tuned for zram and Windows games (`vm.max_map_count`). | `overlay/airootfs/etc/systemd/zram-generator.conf`, `etc/default/earlyoom`, `etc/sysctl.d/99-consoleos.conf` |
 | Disk | ext4 with `noatime`, weekly TRIM for SSDs (`fstrim.timer`), a **Storage** screen showing free space and per-game size, with removal (also deletes the game's Wine data). | installer, `StoragePanel.qml` |
 | Files | Games are copied to `~/Games` on the console's own disk; each game gets its own Wine prefix so games can't break each other. | `consoleos-wine`, `GamesPanel.qml` |
-| Security | Firewall blocks all inbound connections (nftables). No SSH server. The console user has no password and can only: manage Wi-Fi, mount USB drives, shut down or restart, and run the one update command. Kernel hardening (hidden kernel pointers and logs, BPF restrictions, anti-spoofing). Installer sets a root password. Updates from **Settings > About**. | `etc/nftables.conf`, `etc/polkit-1/rules.d/`, `etc/sudoers.d/`, `etc/sysctl.d/` |
-| Wi-Fi | Wi-Fi power saving off (no lag spikes), random MAC while scanning, country code set by the installer so 5 GHz and 6 GHz channels work, band shown per network, saved networks can be forgotten (X), clear message when there's no adapter. | `etc/NetworkManager/conf.d/`, installer, `WifiPanel.qml` |
+| Security | Firewall blocks all inbound connections (nftables). No SSH server. The console user has no password and can only: manage Wi-Fi, mount USB drives, shut down or restart, and run the one update command. Kernel hardening (hidden kernel pointers and logs, BPF restrictions, anti-spoofing). Installer sets a root password for terminal installs; the graphical installer locks root. | `etc/nftables.conf`, `etc/polkit-1/rules.d/`, `etc/sudoers.d/`, `etc/sysctl.d/` |
+| Wi-Fi | Wi-Fi power saving off (no lag spikes), random MAC while scanning, country code set by the installer so 5 GHz and 6 GHz channels work, band shown per network, saved networks can be forgotten (X), clear message when there's no adapter. | installer, `WifiPanel.qml` |
 
 Not covered: full-disk encryption (it would stop unattended boot), Secure Boot, a partition editor, dual-boot.
 Windows games run in Wine, which is **not a sandbox**: only copy games you trust.
@@ -124,7 +134,6 @@ python3 launcher/main.py --windowed --demo
 | Start | Menu key | Power menu / Done |
 | LB, RB | Page Up, Page Down | Jump four tiles |
 
-
 ## Adding games
 
 The home rail shows, in this order:
@@ -143,8 +152,7 @@ Entries whose program isn't installed are hidden. For landscape game artwork, pl
 
 ## Debugging
 
-- **Debug shell:** Ctrl+Alt+F2. The root account has no password on this development image, so
-  set one (or remove the root autologin template) before you ship it to anyone else.
+- **Debug shell:** Ctrl+Alt+F2. The root account has no password on the live ISO. On an installed system created by the graphical installer, boot the live USB for root-level recovery.
 - **Log:** `~/.local/state/consoleos/session.log` (as user `console`).
 - **Self-healing startup:** the launcher signals when its first frame is on screen. If that doesn't happen within 30 seconds,
   the session retries with software rendering (VMs start in software mode automatically). If that fails too, or the UI keeps
