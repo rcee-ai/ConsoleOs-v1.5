@@ -27,9 +27,17 @@ def boot_disk():
     src = call(["findmnt", "-nro", "SOURCE", "/run/archiso/bootmnt"]).stdout.strip()
     if not src:
         return None
+    # Resolve /dev/disk/by-* aliases before asking lsblk for the parent disk.
+    src = os.path.realpath(src.split("[", 1)[0])
+    if not src.startswith("/dev/"):
+        return None
     parent = call(["lsblk", "-ndo", "PKNAME", src]).stdout.strip()
-    candidate = "/dev/" + parent if parent else src
-    return candidate if DISK_RE.fullmatch(candidate) else None
+    if parent:
+        candidate = "/dev/" + parent
+    else:
+        kind = call(["lsblk", "-ndo", "TYPE", src]).stdout.strip()
+        candidate = src if kind == "disk" else None
+    return candidate if candidate and DISK_RE.fullmatch(candidate) else None
 
 
 def free_extent(device):
@@ -57,8 +65,9 @@ def free_extent(device):
 
 def candidates():
     live = boot_disk()
-    if not live or not Path(live).exists():
-        raise RuntimeError("Cannot identify the live USB safely. No installation disks will be offered.")
+    # Continue inventory even when the ISO's boot source is represented by a loop
+    # device. USB/removable disks are still excluded below; the install step itself
+    # performs a stricter live-source safety check.
     result = call(["lsblk", "-J", "-b", "-o",
                    "PATH,TYPE,SIZE,MODEL,TRAN,RM,MOUNTPOINTS,PTTYPE,PARTLABEL,PARTTYPE,FSTYPE"])
     if result.returncode:
@@ -73,12 +82,6 @@ def candidates():
             continue
 
         children = disk.get("children") or []
-        mounted = []
-        for part in children:
-            mounted.extend(x for x in (part.get("mountpoints") or []) if x)
-        if mounted:
-            continue
-
         labels = {part.get("partlabel"): part for part in children}
         existing_root = labels.get("Hexplay-Root")
         existing_bios = labels.get("Hexplay-BIOS")
@@ -111,6 +114,7 @@ def candidates():
             "partition_table": (disk.get("pttype") or "").upper(),
             "has_efi_partition": efi,
             "transport": disk.get("tran") or "Internal",
+            "mounted_partitions": [p.get("path") for p in children if any(p.get("mountpoints") or [])],
             "boot_mode": "UEFI" if Path("/sys/firmware/efi").exists() else "Legacy BIOS",
         })
     return sorted(found, key=lambda item: item["device"])
