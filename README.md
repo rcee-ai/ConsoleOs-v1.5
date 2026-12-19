@@ -104,7 +104,7 @@ ConsoleOS configures it for a game console:
 | Disk | ext4 with `noatime`, weekly TRIM for SSDs (`fstrim.timer`), a **Storage** screen showing free space and per-game size, with removal (also deletes the game's Wine data). | installer, `StoragePanel.qml` |
 | Files | Games are copied to `~/Games` on the console's own disk; each game gets its own Wine prefix so games can't break each other. | `consoleos-wine`, `GamesPanel.qml` |
 | Security | Firewall blocks all inbound connections (nftables). No SSH server. The console user has no password and can only: manage Wi-Fi, mount USB drives, shut down or restart, and run the one update command. Kernel hardening (hidden kernel pointers and logs, BPF restrictions, anti-spoofing). Installer sets a root password for terminal installs; the graphical installer locks root. | `etc/nftables.conf`, `etc/polkit-1/rules.d/`, `etc/sudoers.d/`, `etc/sysctl.d/` |
-| Wi-Fi | Wi-Fi power saving off (no lag spikes), random MAC while scanning, country code set by the installer so 5 GHz and 6 GHz channels work, band shown per network, saved networks can be forgotten (X), clear message when there's no adapter. | installer, `WifiPanel.qml` |
+| Wi-Fi | Wi-Fi power saving off (no lag spikes), random MAC while scanning, country code can be set during terminal installation; graphical installation currently keeps the system default, band shown per network, saved networks can be forgotten (X), clear message when there's no adapter. | installer, `WifiPanel.qml` |
 
 Not covered: full-disk encryption (it would stop unattended boot), Secure Boot, a partition editor, dual-boot.
 Windows games run in Wine, which is **not a sandbox**: only copy games you trust.
