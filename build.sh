@@ -44,8 +44,8 @@ mkdir -p "$PROFILE"
 cp -a "$RELENG/." "$PROFILE/"
 AIROOT="$PROFILE/airootfs"
 if (( LEGACY_BIOS )); then
-    sed -i "s/^bootmodes=.*/bootmodes=(\x27bios.syslinux\x27)/" "$PROFILE/profiledef.sh"
-    grep -q "bootmodes=(\x27bios.syslinux\x27)" "$PROFILE/profiledef.sh" || { echo "Failed to select BIOS-only boot mode" >&2; exit 1; }
+    sed -i "s/^bootmodes=.*/bootmodes=('bios.syslinux')/" "$PROFILE/profiledef.sh"
+    grep -q "bootmodes=('bios.syslinux')" "$PROFILE/profiledef.sh" || { echo "Failed to select BIOS-only boot mode" >&2; exit 1; }
     echo "==> Legacy BIOS-only ISO selected (not UEFI bootable)"
 fi
 # Keep tracing enabled through profile customization to identify any failing command in CI.
