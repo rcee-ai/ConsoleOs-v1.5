@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main]
+    branches: [main, fix/hexplay-installer-target-safety]
 
 permissions:
   contents: read
