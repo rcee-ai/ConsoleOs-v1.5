@@ -65,3 +65,15 @@ jobs:
           path: out/*.iso
           compression-level: 0
           retention-days: 14
+
+      # Publish only trusted builds from main. Feature branches and PR builds
+      # remain available as short-lived Actions artifacts, not public releases.
+      - name: Publish Hexplay GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hexplay-build-${{ github.run_number }}
+          name: Hexplay Build ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: false
+          files: out/*.iso
