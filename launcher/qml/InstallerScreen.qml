@@ -25,11 +25,10 @@ Item {
  }
  Connections{
   target:backend
-  function onInstallerDisks(found){root.disks=found;root.selected=Math.min(root.selected,Math.max(0,found.length-1));root.message=found.length?"Select the internal drive containing the unallocated Hexplay space. Existing partitions are preserved.":"No GPT disk with at least 32 GiB of unallocated space was found. Check the drive and partition layout."}
+  function onInstallerDisks(found){root.disks=found;root.selected=Math.min(root.selected,Math.max(0,found.length-1));root.message=found.length?"Select the internal drive containing at least 32 GiB of contiguous unallocated space. Existing partitions are preserved.":"No suitable internal drive found. Refresh, or check the scan message for the exact reason."}
   function onInstallerLog(line){
    root.logLine=line
-   if(root.stage===0 && (line.startsWith("Could not") || line.startsWith("Administrator") || line.startsWith("Error")))
-    root.message=line
+   if(root.stage===0) root.message=line
   }
   function onInstallerDone(ok,msg){root.success=ok;root.message=msg;root.stage=3}
  }
