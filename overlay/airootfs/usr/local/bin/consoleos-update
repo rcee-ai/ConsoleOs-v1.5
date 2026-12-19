@@ -1,6 +1,53 @@
 #!/usr/bin/env bash
-# Updates the whole system. Always a full upgrade: Arch breaks if only some packages are updated.
-set -euo pipefail
-pacman -Sy --needed --noconfirm archlinux-keyring
-pacman -Su --noconfirm
-echo "Update finished."
+# Safe full-system update for installed Hexplay systems.
+# Arch Linux requires a full upgrade; never refresh sync databases alone.
+set -Eeuo pipefail
+
+LOG_DIR=/var/log/hexplay
+LOG_FILE="$LOG_DIR/update.log"
+LOCK_FILE=/run/lock/hexplay-update.lock
+mkdir -p "$LOG_DIR" /run/lock
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "Another Hexplay update is already running." >&2
+    exit 1
+fi
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Run this updater through the authorised Hexplay system action." >&2
+    exit 1
+fi
+if [[ -d /run/archiso ]]; then
+    echo "Updates are disabled in the live USB session. Install Hexplay first." >&2
+    exit 1
+fi
+if ! command -v pacman >/dev/null 2>&1; then
+    echo "Package manager not found." >&2
+    exit 1
+fi
+if ! getent hosts geo.mirror.pkgbuild.com >/dev/null 2>&1; then
+    echo "Cannot reach the Hexplay package mirror. Check your internet connection." >&2
+    exit 1
+fi
+available_kb=$(df -Pk /var/cache/pacman/pkg | awk 'NR==2 {print $4}')
+if [[ ! "$available_kb" =~ ^[0-9]+$ ]] || (( available_kb < 1048576 )); then
+    echo "At least 1 GiB of free space is required for a safe update." >&2
+    exit 1
+fi
+
+exec > >(tee -a "$LOG_FILE") 2>&1
+echo
+echo "===== Hexplay update started: $(date -Is) ====="
+echo "Checking package transaction..."
+# Resolve the complete transaction before changing installed packages.
+pacman -Syu --print --print-format '%n %v' >/tmp/hexplay-update-plan
+if [[ ! -s /tmp/hexplay-update-plan ]]; then
+    echo "Hexplay is already up to date."
+    exit 0
+fi
+cat /tmp/hexplay-update-plan
+echo "Applying complete system upgrade..."
+# Keep the keyring in the same full-upgrade transaction. Never run pacman -Sy alone.
+pacman -Syu --needed --noconfirm archlinux-keyring
+echo "Update completed: $(date -Is)"
+echo "Restart Hexplay when convenient to load updated kernels and services."
