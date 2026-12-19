@@ -14,7 +14,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check shell installer syntax
-        run: bash -n overlay/airootfs/usr/local/bin/consoleos-install
+      - name: Check shell syntax
+        run: |
+          bash -n overlay/airootfs/usr/local/bin/consoleos-install
+          bash -n build.sh
+      - name: Assert installer safety invariants
+        run: |
+          ! grep -Eq 'wipefs[[:space:]]+-af[[:space:]]+"\$DISK"|sgdisk[[:space:]]+-Zo[[:space:]]+"\$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'pacman -Sp --noconfirm --config /opt/consoleos/pacman.conf' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'sgdisk -F "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'sgdisk -E "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq -- '--legacy-bios' build.sh
       - name: Check privileged helper syntax
         run: python3 -m py_compile overlay/airootfs/usr/local/bin/hexplay-installer
