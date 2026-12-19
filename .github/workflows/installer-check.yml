@@ -1,0 +1,20 @@
+name: Hexplay installer checks
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  installer-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell installer syntax
+        run: bash -n overlay/airootfs/usr/local/bin/consoleos-install
+      - name: Check privileged helper syntax
+        run: python3 -m py_compile overlay/airootfs/usr/local/bin/hexplay-installer
