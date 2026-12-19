@@ -13,12 +13,13 @@ Item {
         height: Theme.px(132)
         radius: Theme.px(12)
         clip: true
-        scale: t.selected ? 1.045 : 0.97
-        opacity: t.selected ? 1 : 0.76
+        scale: t.selected ? 1.065 : 0.955
+        opacity: t.selected ? 1 : 0.68
         color: Qt.darker(t.base, 1.8)
         border.width: t.selected ? Theme.px(3) : Theme.px(1)
-        border.color: t.selected ? "#dce7ff" : Qt.rgba(1, 1, 1, 0.12)
-        Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        border.color: t.selected ? "#e8efff" : Qt.rgba(1, 1, 1, 0.12)
+        Behavior on border.color { ColorAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation { duration: 220 } }
 
         Image {
