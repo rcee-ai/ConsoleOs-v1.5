@@ -67,6 +67,8 @@ Item {
                     font.pixelSize: Theme.px(24)
                     font.bold: index === root.navIndex
                     color: index === root.navIndex ? Theme.text : Theme.dim
+                    Behavior on color { ColorAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 }
                 Rectangle {
                     visible: index === root.navIndex
@@ -104,7 +106,7 @@ Item {
         currentIndex: root.currentIndex
         leftMargin: Theme.px(8)
         rightMargin: Theme.px(60)
-        highlightMoveDuration: 280
+        highlightMoveDuration: 360
         delegate: Tile {
             required property var modelData
             required property int index
