@@ -68,8 +68,9 @@ Window {
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, backend.wallpaperSource === "" ? 0.04 : 0.42) }
-                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.72) }
+                GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, backend.wallpaperSource === "" ? 0.04 : 0.68) }
+                GradientStop { position: 0.52; color: Qt.rgba(0, 0, 0, backend.wallpaperSource === "" ? 0.22 : 0.58) }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, backend.wallpaperSource === "" ? 0.72 : 0.80) }
             }
         }
         // The selected game contributes a restrained ambient accent over the wallpaper.
