@@ -22,6 +22,7 @@ sudo pacman -S archiso
 bash build.sh                 # base image
 bash build.sh --steam         # + Steam (Big Picture), gamescope, 32-bit graphics libraries
 bash build.sh --emulators     # + RetroArch and a few cores
+bash build.sh --legacy-bios   # BIOS-only image for older legacy firmware (not UEFI bootable)
 ```
 
 On GitHub (no software to install): put this project at the root of a repository, save `github-workflow/build-iso.yml`
@@ -58,11 +59,11 @@ The recommended method is the controller-operated **Install Hexplay** option on 
 
 1. Boot the ISO and choose **Install Hexplay**.
 2. Select the internal HDD or SSD. USB/removable drives, the live boot drive, mounted drives, and disks smaller than 32 GiB are excluded.
-3. Review the selected drive and confirm. The entire selected disk is erased.
+3. Review the selected drive and confirm. Hexplay uses the largest contiguous unallocated region; existing partitions are preserved.
 4. Keep the machine connected to the internet while Hexplay installs the system and bootloader.
 5. When installation completes, shut down, remove the USB stick / ISO, then start the computer.
 
-The graphical installer passes the exact selected device path to the installer, which validates it again before partitioning. It supports UEFI (EFI system partition + GRUB) and Legacy BIOS (GPT BIOS-boot partition + GRUB). It locks the root account on this graphical install; use the live USB for recovery and maintenance that requires a root shell.
+The graphical installer passes the exact selected device path to the installer, which validates it again before partitioning. The target must use GPT and contain one contiguous unallocated region large enough for a 512 MiB EFI partition (UEFI) or 1 MiB BIOS-boot partition (Legacy BIOS), plus at least 30 GiB for Hexplay. It adds partitions only inside that free region and formats only the new Hexplay partitions. MBR disks, damaged GPT layouts, and insufficient free space are rejected without automatic conversion. It locks the root account on this graphical install; use the live USB for recovery and maintenance that requires a root shell.
 
 A terminal-based installer remains available for debugging:
 
@@ -76,8 +77,7 @@ A terminal-based installer remains available for debugging:
    (a VM's network works automatically; for Wi-Fi run `nmtui` first).
 5. When it says Done: remove the ISO (VirtualBox: Devices > Optical Drives > Remove disk from virtual drive), then type `reboot`.
 
-**Both installation methods erase the whole target disk.** On a real PC use a spare drive, never the one that holds Windows.
-Try it in a VM with a fresh virtual disk first: the installer was written without being run on real hardware.
+**Back up important data before changing partitions.** The installer is designed to preserve existing partitions, but it has not yet passed a real hardware installation test. Test first in a VM using a GPT virtual disk with an existing partition and a separate 35 GiB or larger unallocated region. Do not proceed if the installer reports MBR, invalid GPT, or insufficient free space.
 
 ## 4. Adding your Windows games from a flash drive
 
@@ -178,7 +178,7 @@ Rename the system in `launcher/qml/Theme.qml` (`osName`) and `iso_name` in `buil
 ## Limits of this first version
 
 - Run from the ISO without installing, it's a live image: it forgets Wi-Fi passwords and copied games on reboot. Install it to a disk (section 3).
-- The installer wipes a whole disk and has no dual-boot option yet.
+- The installer does not currently support MBR disks or automatically convert them. It requires GPT and contiguous free space; test it in a VM before using it on a machine with important data.
 - Proprietary NVIDIA drivers aren't included (open-source drivers are). See the comment in `overlay/packages.txt`.
 - Not tested on real hardware or in an actual archiso build from this environment. The UI itself was run and screenshotted headless;
   the installer, Wine launcher and USB mounting were written but never run.
