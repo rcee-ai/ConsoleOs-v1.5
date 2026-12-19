@@ -13,11 +13,9 @@ on:
         description: "Include RetroArch and a few cores"
         type: boolean
         default: false
-  push:
-    branches: [main, 'feature/**']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -69,29 +67,23 @@ jobs:
           sha256sum *.iso > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Upload the ISO
-        uses: actions/upload-artifact@v4
-        with:
-          name: consoleos-iso
-          path: |
-            out/*.iso
-            out/SHA256SUMS
-          compression-level: 0
-          retention-days: 14
-
-      - name: Verify uploaded artifact round-trip
-        uses: actions/download-artifact@v4
-        with:
-          name: consoleos-iso
-          path: artifact-check
-
-      - name: Test downloaded ISO and checksum
+      - name: Verify ISO before publishing
         run: |
           set -euo pipefail
-          cd artifact-check
+          cd out
           iso="$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)"
           test -n "$iso"
           test -s "$iso"
           sha256sum -c SHA256SUMS
           file "$iso"
           stat -c 'Verified ISO size: %s bytes' "$iso"
+
+      - name: Publish raw ISO download (no ZIP wrapper)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="hexplay-build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" out/*.iso out/SHA256SUMS \
+            --title "Hexplay build ${GITHUB_RUN_NUMBER}" \
+            --notes "Automated Hexplay ISO build from commit ${GITHUB_SHA}. Download the .iso asset directly; no archive extraction is required."
