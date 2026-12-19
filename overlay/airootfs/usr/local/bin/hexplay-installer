@@ -82,6 +82,8 @@ def candidates():
             continue
 
         children = disk.get("children") or []
+        mounted_parts = [part.get("path") for part in children
+                         if any(part.get("mountpoints") or [])]
         labels = {part.get("partlabel"): part for part in children}
         existing_root = labels.get("Hexplay-Root")
         existing_bios = labels.get("Hexplay-BIOS")
@@ -101,6 +103,8 @@ def candidates():
                 continue
             free_text = f"{available / 1024**3:.1f} GiB unallocated"
             mode = "unallocated"
+        if mounted_parts:
+            free_text += " • unmount existing partitions before install"
 
         size = int(disk.get("size") or 0)
         efi = any((part.get("parttype") or "").lower() == EFI_GUID for part in children)
@@ -114,7 +118,7 @@ def candidates():
             "partition_table": (disk.get("pttype") or "").upper(),
             "has_efi_partition": efi,
             "transport": disk.get("tran") or "Internal",
-            "mounted_partitions": [p.get("path") for p in children if any(p.get("mountpoints") or [])],
+            "mounted_partitions": mounted_parts,
             "boot_mode": "UEFI" if Path("/sys/firmware/efi").exists() else "Legacy BIOS",
         })
     return sorted(found, key=lambda item: item["device"])
