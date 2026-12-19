@@ -33,12 +33,16 @@ boot_disk=""
 [[ -n "$boot_parent" ]] && boot_disk="/dev/$boot_parent"
 [[ "$DISK" != "$boot_disk" ]] || fail "Refusing to install onto the live USB."
 
-for cmd in lsblk findmnt swapon sgdisk partprobe udevadm blockdev mkfs.ext4 pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
+for cmd in lsblk findmnt swapon parted partprobe udevadm blockdev mkfs.ext4 pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman curl seq awk grep sed cp mount umount; do
     command -v "$cmd" >/dev/null 2>&1 || fail "Required command is missing: $cmd"
 done
+if [[ "$PTTYPE" == "gpt" ]]; then
+    command -v sgdisk >/dev/null 2>&1 || fail "Required command is missing: sgdisk"
+fi
 
 [[ "$(lsblk -dnro TYPE "$DISK")" == "disk" ]] || fail "Selected path is not a whole disk."
-[[ "$(lsblk -dnro PTTYPE "$DISK" | tr '[:upper:]' '[:lower:]')" == "gpt" ]] || fail "This safe installer requires an existing GPT partition table. No changes made."
+PTTYPE="$(lsblk -dnro PTTYPE "$DISK" | tr '[:upper:]' '[:lower:]')"
+[[ "$PTTYPE" == "gpt" || "$PTTYPE" == "dos" ]] || fail "Unsupported partition table ($PTTYPE). Hexplay supports GPT and MBR disks. No changes made."
 
 if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
     fail "A partition on $DISK is mounted. Unmount it before installing."
@@ -61,48 +65,59 @@ if ! pacman -Sp --noconfirm -C /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hex
     fail "Package preflight failed. The disk has not been modified."
 fi
 
-# Resume safely if a previous interrupted attempt already created our two labelled partitions.
-ROOT="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-Root"{print $1; exit}')"
+# Resume only when a previously-created Hexplay root partition is identifiable.
+ROOT="$(lsblk -nrpo NAME,PARTLABEL,LABEL "$DISK" | awk '$2=="Hexplay-Root" || $3=="HEXPLAY"{print $1; exit}')"
 BIOS_PART="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-BIOS"{print $1; exit}')"
-if [[ -n "$ROOT" && -n "$BIOS_PART" ]]; then
-    echo "Found existing Hexplay partitions. Reusing only Hexplay-Root; other partitions remain untouched."
+if [[ -n "$ROOT" ]]; then
+    echo "Found an existing Hexplay root partition. Reusing only that partition."
     root_bytes="$(blockdev --getsize64 "$ROOT")"
     (( root_bytes >= 30 * 1024 * 1024 * 1024 )) || fail "Existing Hexplay root partition is smaller than 30 GiB."
 else
-    [[ -z "$ROOT" && -z "$BIOS_PART" ]] || fail "Found an incomplete Hexplay partition set. Refusing to guess; no partitions will be changed."
-    first="$(sgdisk -F "$DISK")"
-    last="$(sgdisk -E "$DISK")"
+    [[ -z "$BIOS_PART" ]] || fail "Found an incomplete Hexplay partition set. Refusing to guess; no partitions will be changed."
+    free_line="$(parted -m -s "$DISK" unit s print free | awk -F: '$NF ~ /^free;?$/ {gsub(/s/,"",$2); gsub(/s/,"",$3); if (($3-$2+1)>best) {best=$3-$2+1; first=$2; last=$3}} END {if (best>0) print first, last}')"
+    read -r first last <<< "$free_line"
     sector_size="$(blockdev --getss "$DISK")"
-    [[ "$first" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ && "$sector_size" =~ ^[0-9]+$ ]] || fail "Could not determine a contiguous unallocated GPT extent."
-    (( last >= first && sector_size > 0 )) || fail "No usable unallocated GPT extent found."
+    [[ "$first" =~ ^[0-9]+$ && "$last" =~ ^[0-9]+$ && "$sector_size" =~ ^[0-9]+$ ]] || fail "Could not determine a contiguous unallocated extent."
+    (( last >= first && sector_size > 0 )) || fail "No usable unallocated extent found."
     free_sectors=$((last - first + 1))
-    bios_sectors=$(((2 * 1024 * 1024 + sector_size - 1) / sector_size))
     max_sectors=$(((60 * 1024 * 1024 * 1024) / sector_size))
     min_sectors=$(((32 * 1024 * 1024 * 1024) / sector_size))
     alloc_sectors=$free_sectors
     (( alloc_sectors > max_sectors )) && alloc_sectors=$max_sectors
-    (( alloc_sectors >= min_sectors && alloc_sectors > bios_sectors )) || fail "Largest contiguous unallocated area is smaller than the required 32 GiB. No changes made."
-    bios_end=$((first + bios_sectors - 1))
-    root_start=$((bios_end + 1))
+    (( alloc_sectors >= min_sectors )) || fail "Largest contiguous unallocated area is smaller than the required 32 GiB. No changes made."
+    root_start="$first"
     root_end=$((first + alloc_sectors - 1))
-    echo "Unallocated extent: sectors $first-$last"
-    echo "Allocating at most 60 GiB inside that extent; all existing partitions remain unchanged."
-    echo "Creating 2 MiB BIOS boot partition and Hexplay root partition..."
-    sgdisk --new=0:"$first":"$bios_end" --typecode=0:EF02 --change-name=0:Hexplay-BIOS "$DISK"
-    sgdisk --new=0:"$root_start":"$root_end" --typecode=0:8300 --change-name=0:Hexplay-Root "$DISK"
-    sgdisk -v "$DISK"
+    echo "Largest unallocated extent: sectors $first-$last"
+    echo "Allocating at most 60 GiB inside that extent; existing partitions remain untouched."
+    if [[ "$PTTYPE" == "gpt" ]]; then
+        bios_sectors=$(((2 * 1024 * 1024 + sector_size - 1) / sector_size))
+        bios_end=$((first + bios_sectors - 1))
+        root_start=$((bios_end + 1))
+        sgdisk --new=0:"$first":"$bios_end" --typecode=0:EF02 --change-name=0:Hexplay-BIOS "$DISK"
+        sgdisk --new=0:"$root_start":"$root_end" --typecode=0:8300 --change-name=0:Hexplay-Root "$DISK"
+    else
+        primary_count="$(lsblk -nrpo TYPE "$DISK" | grep -c '^part$' || true)"
+        (( primary_count < 4 )) || fail "This MBR disk already uses all four primary partition entries. No changes made."
+        parted -s "$DISK" unit s mkpart primary ext4 "$root_start" "$root_end"
+    fi
     partprobe "$DISK"
     udevadm settle
     sleep 2
-    ROOT="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-Root"{print $1; exit}')"
-    BIOS_PART="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-BIOS"{print $1; exit}')"
-    [[ -b "$ROOT" && -b "$BIOS_PART" ]] || fail "The new Hexplay partitions did not appear after partition-table refresh."
+    if [[ "$PTTYPE" == "gpt" ]]; then
+        ROOT="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-Root"{print $1; exit}')"
+        BIOS_PART="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-BIOS"{print $1; exit}')"
+    else
+        ROOT="$(lsblk -nrpo NAME,TYPE "$DISK" | awk '$2=="part"{p=$1} END{print p}')"
+    fi
+    [[ -b "$ROOT" ]] || fail "The new Hexplay root partition did not appear after partition-table refresh."
 fi
 
 # Final guard: only the explicitly labelled Hexplay root partition is formatted.
 [[ "$(lsblk -dnro PKNAME "$ROOT")" == "$(basename "$DISK")" ]] || fail "Hexplay root partition is not on the selected disk."
 [[ "$(lsblk -dnro PARTLABEL "$ROOT")" == "Hexplay-Root" ]] || fail "Root partition label verification failed."
-[[ "$(lsblk -dnro PARTLABEL "$BIOS_PART")" == "Hexplay-BIOS" ]] || fail "BIOS boot partition label verification failed."
+if [[ "$PTTYPE" == "gpt" ]]; then
+    [[ -b "$BIOS_PART" && "$(lsblk -dnro PARTLABEL "$BIOS_PART")" == "Hexplay-BIOS" ]] || fail "BIOS boot partition label verification failed."
+fi
 [[ -z "$(lsblk -nrpo MOUNTPOINT "$ROOT")" ]] || fail "Hexplay root partition is mounted."
 
 echo "Formatting only $ROOT (Hexplay-Root). Existing Windows partitions will not be formatted."
@@ -150,6 +165,6 @@ echo "== Hexplay installation completed on $DISK =="
 echo "Hexplay root: $ROOT"
 echo "Only the labelled Hexplay partition was formatted. Existing partitions were preserved."
 echo "Remove the live USB and reboot."
-if lsblk -nrpo PARTTYPE "$DISK" | grep -qi "$EFI_GUID"; then
+if [[ "$PTTYPE" == "gpt" ]] && lsblk -nrpo PARTTYPE "$DISK" | grep -qi "$EFI_GUID"; then
     echo "NOTE: An EFI System Partition exists on this disk. This Legacy BIOS installation cannot chainload a UEFI-only Windows installation on a Legacy-only PC. Windows EFI files were preserved; use a UEFI-capable machine/firmware to boot Windows."
 fi
