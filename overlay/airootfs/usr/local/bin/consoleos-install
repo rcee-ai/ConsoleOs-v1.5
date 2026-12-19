@@ -27,22 +27,29 @@ echo "Policy: preserve all existing partitions; install only in unallocated spac
 
 [[ -b "$DISK" ]] || fail "Target disk does not exist."
 boot_src="$(findmnt -nro SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
+[[ -n "$boot_src" ]] || fail "Cannot identify the live ISO boot source. Refusing to modify any disk."
+boot_src="$(readlink -f "${boot_src%%[*}")"
 boot_parent=""
-[[ -n "$boot_src" ]] && boot_parent="$(lsblk -ndo PKNAME "$boot_src" 2>/dev/null | head -n1)"
+[[ -b "$boot_src" ]] && boot_parent="$(lsblk -ndo PKNAME "$boot_src" 2>/dev/null | head -n1)"
 boot_disk=""
-[[ -n "$boot_parent" ]] && boot_disk="/dev/$boot_parent"
+if [[ -n "$boot_parent" ]]; then
+    boot_disk="/dev/$boot_parent"
+elif [[ -b "$boot_src" && "$(lsblk -ndo TYPE "$boot_src" 2>/dev/null)" == "disk" ]]; then
+    boot_disk="$boot_src"
+fi
+[[ -n "$boot_disk" ]] || fail "Cannot safely map the live ISO to its physical disk. Refusing to modify any disk."
 [[ "$DISK" != "$boot_disk" ]] || fail "Refusing to install onto the live USB."
 
 for cmd in lsblk findmnt swapon parted partprobe udevadm blockdev mkfs.ext4 pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman curl seq awk grep sed cp mount umount; do
     command -v "$cmd" >/dev/null 2>&1 || fail "Required command is missing: $cmd"
 done
-if [[ "$PTTYPE" == "gpt" ]]; then
-    command -v sgdisk >/dev/null 2>&1 || fail "Required command is missing: sgdisk"
-fi
 
 [[ "$(lsblk -dnro TYPE "$DISK")" == "disk" ]] || fail "Selected path is not a whole disk."
 PTTYPE="$(lsblk -dnro PTTYPE "$DISK" | tr '[:upper:]' '[:lower:]')"
 [[ "$PTTYPE" == "gpt" || "$PTTYPE" == "dos" ]] || fail "Unsupported partition table ($PTTYPE). Hexplay supports GPT and MBR disks. No changes made."
+if [[ "$PTTYPE" == "gpt" ]]; then
+    command -v sgdisk >/dev/null 2>&1 || fail "Required command is missing: sgdisk"
+fi
 
 if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
     fail "A partition on $DISK is mounted. Unmount it before installing."
@@ -107,7 +114,9 @@ else
         ROOT="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-Root"{print $1; exit}')"
         BIOS_PART="$(lsblk -nrpo NAME,PARTLABEL "$DISK" | awk '$2=="Hexplay-BIOS"{print $1; exit}')"
     else
-        ROOT="$(lsblk -nrpo NAME,TYPE "$DISK" | awk '$2=="part"{p=$1} END{print p}')"
+        # Identify the newly-created MBR partition by its exact starting sector,
+        # not by assuming it is the final partition on the disk.
+        ROOT="$(lsblk -nrpo NAME,START "$DISK" | awk -v start="$root_start" '$2==start {print $1; exit}')"
     fi
     [[ -b "$ROOT" ]] || fail "The new Hexplay root partition did not appear after partition-table refresh."
 fi
