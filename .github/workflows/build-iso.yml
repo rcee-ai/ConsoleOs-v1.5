@@ -1,5 +1,4 @@
-# Builds the ConsoleOS ISO on GitHub. Save this file in your repo as:  .github/workflows/build-iso.yml
-# Run it: repo > Actions tab > "Build ConsoleOS ISO" > Run workflow. Download the ISO from the run's "Artifacts" section.
+# Builds Hexplay ISO images. Main-branch builds are published as prereleases; other builds remain Actions artifacts.
 name: Build ConsoleOS ISO
 
 on:
@@ -21,7 +20,7 @@ on:
     branches: [main, fix/hexplay-installer-target-safety]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
