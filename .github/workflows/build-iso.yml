@@ -13,6 +13,10 @@ on:
         description: "Include RetroArch and a few cores"
         type: boolean
         default: false
+      legacy_bios:
+        description: "Build BIOS-only ISO for older legacy firmware (not UEFI bootable)"
+        type: boolean
+        default: false
   push:
     branches: [main, fix/hexplay-installer-target-safety]
 
@@ -34,7 +38,7 @@ jobs:
 
       - name: Build the ISO inside an Arch Linux container
         env:
-          FLAGS: ${{ inputs.steam && '--steam' || '' }} ${{ inputs.emulators && '--emulators' || '' }}
+          FLAGS: ${{ inputs.steam && '--steam' || '' }} ${{ inputs.emulators && '--emulators' || '' }} ${{ inputs.legacy_bios && '--legacy-bios' || '' }}
         run: |
           mkdir -p out
           docker run --rm --privileged -e FLAGS \
@@ -57,7 +61,7 @@ jobs:
       - name: Upload the ISO
         uses: actions/upload-artifact@v4
         with:
-          name: consoleos-iso
+          name: ${{ inputs.legacy_bios && 'hexplay-legacy-bios-iso' || 'consoleos-iso' }}
           path: out/*.iso
           compression-level: 0
           retention-days: 14
