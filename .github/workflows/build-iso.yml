@@ -1,5 +1,4 @@
-# Builds the ConsoleOS ISO on GitHub. Save this file in your repo as:  .github/workflows/build-iso.yml
-# Run it: repo > Actions tab > "Build ConsoleOS ISO" > Run workflow. Download the ISO from the run's "Artifacts" section.
+# Builds Hexplay ISO images. Main-branch builds are published as prereleases; other builds remain Actions artifacts.
 name: Build ConsoleOS ISO
 
 on:
@@ -13,11 +12,15 @@ on:
         description: "Include RetroArch and a few cores"
         type: boolean
         default: false
+      legacy_bios:
+        description: "Build BIOS-only ISO for older legacy firmware (not UEFI bootable)"
+        type: boolean
+        default: false
   push:
-    branches: [main]
+    branches: [main, fix/hexplay-installer-target-safety]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -34,7 +37,7 @@ jobs:
 
       - name: Build the ISO inside an Arch Linux container
         env:
-          FLAGS: ${{ inputs.steam && '--steam' || '' }} ${{ inputs.emulators && '--emulators' || '' }}
+          FLAGS: ${{ inputs.steam && '--steam' || '' }} ${{ inputs.emulators && '--emulators' || '' }} ${{ inputs.legacy_bios && '--legacy-bios' || '' }}
         run: |
           mkdir -p out
           docker run --rm --privileged -e FLAGS \
@@ -57,7 +60,19 @@ jobs:
       - name: Upload the ISO
         uses: actions/upload-artifact@v4
         with:
-          name: consoleos-iso
+          name: ${{ inputs.legacy_bios && 'hexplay-legacy-bios-iso' || 'consoleos-iso' }}
           path: out/*.iso
           compression-level: 0
           retention-days: 14
+
+      # Publish only trusted builds from main. Feature branches and PR builds
+      # remain available as short-lived Actions artifacts, not public releases.
+      - name: Publish Hexplay GitHub Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hexplay-build-${{ github.run_number }}
+          name: Hexplay Build ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: false
+          files: out/*.iso

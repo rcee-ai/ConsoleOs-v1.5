@@ -14,13 +14,14 @@ RELENG="${RELENG_DIR:-/usr/share/archiso/configs/releng}"
 PROFILE=build/profile
 WORK=build/work
 OUT=out
-WITH_STEAM=0; WITH_EMU=0; PREPARE_ONLY=0
+WITH_STEAM=0; WITH_EMU=0; PREPARE_ONLY=0; LEGACY_BIOS=0
 
 for arg in "$@"; do
     case "$arg" in
         --steam) WITH_STEAM=1 ;;
         --emulators) WITH_EMU=1 ;;
         --prepare-only) PREPARE_ONLY=1 ;;
+        --legacy-bios) LEGACY_BIOS=1 ;;
         -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
         *) echo "Unknown option: $arg" >&2; exit 1 ;;
     esac
@@ -42,6 +43,11 @@ mkdir -p build "$OUT"
 mkdir -p "$PROFILE"
 cp -a "$RELENG/." "$PROFILE/"
 AIROOT="$PROFILE/airootfs"
+if (( LEGACY_BIOS )); then
+    sed -i "s/^bootmodes=.*/bootmodes=('bios.syslinux')/" "$PROFILE/profiledef.sh"
+    grep -q "bootmodes=('bios.syslinux')" "$PROFILE/profiledef.sh" || { echo "Failed to select BIOS-only boot mode" >&2; exit 1; }
+    echo "==> Legacy BIOS-only ISO selected (not UEFI bootable)"
+fi
 # Keep tracing enabled through profile customization to identify any failing command in CI.
 
 # --- branding -------------------------------------------------------------

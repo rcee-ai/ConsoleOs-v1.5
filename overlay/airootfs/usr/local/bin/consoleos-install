@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
-# Installs ConsoleOS onto a whole disk. Run as root from the live ISO:
-#   Ctrl+Alt+F2, log in as root (no password), then: consoleos-install
-# ERASES the chosen disk completely. Needs internet (it downloads the packages).
+# Installs Hexplay into the largest existing unallocated GPT region. Existing partitions are preserved.
+# Requires a GPT disk with at least 32 GiB of contiguous free space. Needs internet.
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Run as root."; exit 1; }
 PKGLIST=/opt/consoleos/install-packages.txt
-[[ -f $PKGLIST ]] || { echo "Missing $PKGLIST. Run this from the ConsoleOS live ISO."; exit 1; }
+[[ -f $PKGLIST ]] || { echo "Missing $PKGLIST. Run this from the Hexplay live ISO."; exit 1; }
 MNT=/mnt/consoleos-target
 UEFI=0; [[ -d /sys/firmware/efi ]] && UEFI=1
+TARGET_ARG=""
+if (($#)); then
+    [[ $# -eq 2 && $1 == "--target" ]] || { echo "Usage: consoleos-install [--target /dev/DISK]"; exit 1; }
+    TARGET_ARG="$2"
+    [[ "$TARGET_ARG" =~ ^/dev/[A-Za-z0-9]+$ ]] || { echo "Invalid target disk path."; exit 1; }
+fi
 
 cleanup() { umount -R "$MNT" 2>/dev/null || true; }
 trap cleanup EXIT
 
-echo "== ConsoleOS installer =="
+echo "== Hexplay installer =="
 echo "Boot mode: $([[ $UEFI == 1 ]] && echo UEFI || echo 'BIOS (legacy)')"
 
 # --- internet -------------------------------------------------------------
@@ -25,39 +30,64 @@ fi
 echo "Waiting for the package keyring to be ready..."
 for _ in $(seq 1 90); do systemctl is-active --quiet pacman-init.service && break; sleep 1; done
 
-# --- choose a disk (never the USB stick we booted from) ---------------------
+# --- identify the live boot disk and eligible targets ----------------------
 boot_src="$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
-boot_disk=""; [[ -n $boot_src ]] && boot_disk="/dev/$(lsblk -no PKNAME "$boot_src" 2>/dev/null | head -n1)"
+boot_disk=""
+if [[ -n "$boot_src" ]]; then
+    boot_parent="$(lsblk -ndo PKNAME "$boot_src" 2>/dev/null | head -n1 || true)"
+    if [[ -n "$boot_parent" ]]; then
+        boot_disk="/dev/$boot_parent"
+    elif [[ -b "$boot_src" ]] && [[ "$(lsblk -ndo TYPE "$boot_src" 2>/dev/null || true)" == "disk" ]]; then
+        boot_disk="$boot_src"
+    fi
+fi
 if [[ -z $boot_disk || ! -b $boot_disk ]]; then
-    echo "Cannot safely identify the USB/live boot disk. Refusing to show install targets."
-    echo "This protects the USB containing the running installer from being erased."
+    echo "Cannot safely identify the live USB/live boot disk. Refusing to show install targets."
+    echo "This protects the media containing the running installer from being erased."
     exit 1
 fi
 mapfile -t disks < <(lsblk -dpno NAME,TYPE | awk '$2=="disk"{print $1}' | grep -v '^/dev/zram' | grep -vx "$boot_disk" || true)
-((${#disks[@]})) || { echo "No installable disks found."; exit 1; }
-echo
-echo "Disks:"
-for i in "${!disks[@]}"; do
-    printf '  %d) %s\n' "$((i+1))" "$(lsblk -dpno NAME,SIZE,MODEL "${disks[$i]}")"
-done
-read -rp "Install on which disk number? " n
-[[ $n =~ ^[0-9]+$ ]] && ((n>=1 && n<=${#disks[@]})) || { echo "Invalid choice."; exit 1; }
-DISK="${disks[$((n-1))]}"
+(("${#disks[@]}")) || { echo "No installable disks found."; exit 1; }
+
+if [[ -n "$TARGET_ARG" ]]; then
+    [[ -b "$TARGET_ARG" ]] || { echo "Target is not a block device."; exit 1; }
+    [[ "$(lsblk -dnro TYPE "$TARGET_ARG")" == "disk" ]] || { echo "Target must be a whole disk, not a partition."; exit 1; }
+    [[ "$TARGET_ARG" != "$boot_disk" ]] || { echo "Refusing to install onto the live boot disk."; exit 1; }
+    target_rm="$(lsblk -dnro RM "$TARGET_ARG" | tr -d '[:space:]')"
+    target_tran="$(lsblk -dnro TRAN "$TARGET_ARG" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+    [[ "$target_rm" != "1" && "$target_tran" != "usb" ]] || { echo "Refusing to install onto removable USB media."; exit 1; }
+    printf '%s\n' "${disks[@]}" | grep -Fxq "$TARGET_ARG" || { echo "Target is no longer an eligible disk."; exit 1; }
+    DISK="$TARGET_ARG"
+else
+    echo
+    echo "Disks:"
+    for i in "${!disks[@]}"; do
+        printf '  %d) %s\n' "$((i+1))" "$(lsblk -dpno NAME,SIZE,MODEL "${disks[$i]}")"
+    done
+    read -rp "Install on which disk number? " n
+    [[ $n =~ ^[0-9]+$ ]] && ((n>=1 && n<=${#disks[@]})) || { echo "Invalid choice."; exit 1; }
+    DISK="${disks[$((n-1))]}"
+fi
+
 echo
 lsblk "$DISK"
 echo
-echo "EVERYTHING on $DISK will be erased (including any Windows or other system on it)."
-read -rp "Type the disk name ($DISK) to confirm: " ans
-[[ $ans == "$DISK" ]] || { echo "Cancelled."; exit 1; }
-
-read -rp "Set a root password for the debug shell: " -s ROOTPW; echo
-[[ -n $ROOTPW ]] || { echo "Password can't be empty."; exit 1; }
+echo "Hexplay will use only unallocated space on $DISK. Existing partitions will be preserved."
+if [[ -z "$TARGET_ARG" ]]; then
+    read -rp "Type the disk name ($DISK) to confirm the free-space install: " ans
+    [[ $ans == "$DISK" ]] || { echo "Cancelled."; exit 1; }
+    read -rp "Set a root password for the debug shell: " -s ROOTPW; echo
+    [[ -n $ROOTPW ]] || { echo "Password can't be empty."; exit 1; }
+else
+    echo "Target disk was selected in the Hexplay installer; only unallocated space will be used."
+    ROOTPW=""
+fi
 
 read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip): " CC
 CC="${CC^^}"; [[ -z $CC || $CC =~ ^[A-Z]{2}$ ]] || { echo "Country code must be 2 letters."; exit 1; }
 
 # --- preflight checks: do not touch the disk until every check passes -------
-for cmd in lsblk findmnt swapon wipefs sgdisk partprobe udevadm blockdev mkfs.ext4 mkfs.fat pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
+for cmd in lsblk findmnt swapon sgdisk blkid partprobe udevadm blockdev mkfs.ext4 mkfs.fat pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
 done
 if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
@@ -78,30 +108,69 @@ disk_bytes="$(blockdev --getsize64 "$DISK")"
 mapfile -t PKGS < "$PKGLIST"
 (("${#PKGS[@]}" > 0)) || { echo "The installation package list is empty."; exit 1; }
 echo "Checking that all target packages are available before erasing anything..."
-if ! pacman -Sp --noconfirm -C /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
+if ! pacman -Sp --noconfirm --config /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
     cat /tmp/hexplay-package-preflight.log
     echo "Package preflight failed. The disk has NOT been modified."
     exit 1
 fi
 
-# --- partition + format -----------------------------------------------------
-p=""; [[ $DISK == *[0-9] ]] && p="p"
-echo "== Partitioning $DISK"
-umount -R "$MNT" 2>/dev/null || true
-wipefs -af "$DISK" >/dev/null
-sgdisk -Zo "$DISK" >/dev/null
-if ((UEFI)); then
-    sgdisk -n1:0:+512M -t1:EF00 -c1:ConsoleOS-EFI "$DISK" >/dev/null
-    sgdisk -n2:0:0     -t2:8300 -c2:ConsoleOS     "$DISK" >/dev/null
-    EFI="${DISK}${p}1"; ROOT="${DISK}${p}2"
-else
-    sgdisk -n1:0:+1M   -t1:EF02 -c1:biosboot "$DISK" >/dev/null
-    sgdisk -n2:0:0     -t2:8300 -c2:ConsoleOS "$DISK" >/dev/null
-    ROOT="${DISK}${p}2"
+# --- allocate only in existing unallocated space ---------------------------
+# Never erase signatures or recreate the partition table. This installer accepts
+# GPT only; converting an MBR disk automatically would risk existing partitions.
+echo "== Checking free space on $DISK"
+PTTYPE="$(blkid -p -s PTTYPE -o value "$DISK" 2>/dev/null || true)"
+if [[ "$PTTYPE" != "gpt" ]]; then
+    echo "Unsupported partition table: ${PTTYPE:-unknown}. No changes made."
+    echo "This safe installer currently requires GPT. Do not convert the disk here."
+    exit 1
 fi
-partprobe "$DISK"; sleep 2; udevadm settle
-((UEFI)) && mkfs.fat -F32 -n CONSOLEEFI "$EFI" >/dev/null
-mkfs.ext4 -F -L consoleos "$ROOT" >/dev/null
+if ! sgdisk -v "$DISK" >/tmp/hexplay-gpt-check.log 2>&1; then
+    cat /tmp/hexplay-gpt-check.log
+    echo "GPT validation failed. No changes made."
+    exit 1
+fi
+FREE_FIRST="$(sgdisk -F "$DISK" 2>/dev/null | tr -d '[:space:]')"
+FREE_LAST="$(sgdisk -E "$DISK" 2>/dev/null | tr -d '[:space:]')"
+[[ "$FREE_FIRST" =~ ^[0-9]+$ && "$FREE_LAST" =~ ^[0-9]+$ && "$FREE_LAST" -gt "$FREE_FIRST" ]] || {
+    echo "No contiguous unallocated GPT region found. No changes made."; exit 1;
+}
+SECTOR_SIZE="$(blockdev --getss "$DISK")"
+ALIGN_SECTORS=$((1024 * 1024 / SECTOR_SIZE))
+(( ALIGN_SECTORS > 0 )) || { echo "Unsupported disk sector size. No changes made."; exit 1; }
+START=$(( ((FREE_FIRST + ALIGN_SECTORS - 1) / ALIGN_SECTORS) * ALIGN_SECTORS ))
+if ((UEFI)); then
+    BOOT_SECTORS=$((512 * 1024 * 1024 / SECTOR_SIZE))
+    BOOT_TYPE="EF00"; BOOT_NAME="Hexplay-EFI"
+else
+    BOOT_SECTORS=$((1024 * 1024 / SECTOR_SIZE))
+    BOOT_TYPE="EF02"; BOOT_NAME="Hexplay-BIOS-boot"
+fi
+BOOT_END=$((START + BOOT_SECTORS - 1))
+ROOT_START=$(( ((BOOT_END + 1 + ALIGN_SECTORS - 1) / ALIGN_SECTORS) * ALIGN_SECTORS ))
+ROOT_SECTORS=$((FREE_LAST - ROOT_START + 1))
+MIN_ROOT_SECTORS=$((30 * 1024 * 1024 * 1024 / SECTOR_SIZE))
+if ((ROOT_SECTORS < MIN_ROOT_SECTORS)); then
+    echo "Largest free region is too small. Need 512 MiB boot space plus at least 30 GiB root space. No changes made."
+    exit 1
+fi
+MAX_PART="$(sgdisk -p "$DISK" | awk '/^[[:space:]]*[0-9]+[[:space:]]/ { if ($1+0>m) m=$1+0 } END { print m+0 }')"
+BOOT_PART=$((MAX_PART + 1)); ROOT_PART=$((MAX_PART + 2))
+if ((ROOT_PART > 128)); then echo "GPT partition table has no free entry slots. No changes made."; exit 1; fi
+p=""; [[ "$DISK" == *[0-9] ]] && p="p"
+EFI=""; ROOT="${DISK}${p}${ROOT_PART}"
+echo "Using free sectors $START-$FREE_LAST; existing partitions will not be formatted."
+umount -R "$MNT" 2>/dev/null || true
+sgdisk -n "${BOOT_PART}:${START}:${BOOT_END}" -t "${BOOT_PART}:${BOOT_TYPE}" -c "${BOOT_PART}:${BOOT_NAME}" "$DISK" >/dev/null
+sgdisk -n "${ROOT_PART}:${ROOT_START}:${FREE_LAST}" -t "${ROOT_PART}:8300" -c "${ROOT_PART}:Hexplay" "$DISK" >/dev/null
+partprobe "$DISK"; udevadm settle
+for _ in $(seq 1 10); do [[ -b "$ROOT" ]] && break; sleep 1; done
+[[ -b "$ROOT" ]] || { echo "New Hexplay partition did not appear. Stop and inspect the disk; do not retry."; exit 1; }
+if ((UEFI)); then
+    EFI="${DISK}${p}${BOOT_PART}"
+    [[ -b "$EFI" ]] || { echo "EFI partition did not appear. Stop and inspect the disk."; exit 1; }
+    mkfs.fat -F32 -n HEXPLAYEFI "$EFI" >/dev/null
+fi
+mkfs.ext4 -F -L hexplay "$ROOT" >/dev/null
 mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
 if ((UEFI)); then mkdir -p "$MNT/boot"; mount "$EFI" "$MNT/boot"; fi
@@ -112,19 +181,19 @@ pacstrap -C /opt/consoleos/pacman.conf -K "$MNT" "${PKGS[@]}"
 cp /opt/consoleos/pacman.conf "$MNT/etc/pacman.conf"
 cp /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
-sed -i 's/\brelatime\b/noatime/' "$MNT/etc/fstab"     # fewer writes, faster, easier on SSDs
+sed -i 's/\brelatime\b/noatime/' "$MNT/etc/fstab"
 
-# --- ConsoleOS files (the same ones the live ISO uses) ------------------------
+# --- Hexplay files (the same ones the live ISO uses) ------------------------
 echo "== Installing the console UI"
 cp -a /opt/consoleos "$MNT/opt/"
 rm -f "$MNT/opt/consoleos/install-packages.txt"
-while read -r f; do                              # every system file from the live image's overlay
+while read -r f; do
     mkdir -p "$MNT/$(dirname "$f")"
     cp -a "/$f" "$MNT/$f"
 done < /opt/consoleos/system-files.txt
 rm -f "$MNT/opt/consoleos/system-files.txt"
 chmod 0440 "$MNT/etc/sudoers.d/consoleos"
-mkdir -p "$MNT/home/console"                    # ownership is fixed at boot (tmpfiles)
+mkdir -p "$MNT/home/console"
 
 # --- system settings ----------------------------------------------------------
 echo "== Configuring"
@@ -133,7 +202,11 @@ sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$MNT/etc/locale.gen"
 arch-chroot "$MNT" locale-gen >/dev/null
 echo "LANG=en_US.UTF-8" > "$MNT/etc/locale.conf"
 echo "KEYMAP=us" > "$MNT/etc/vconsole.conf"
-echo "root:$ROOTPW" | arch-chroot "$MNT" chpasswd
+if [[ -n "$ROOTPW" ]]; then
+    echo "root:$ROOTPW" | arch-chroot "$MNT" chpasswd
+else
+    arch-chroot "$MNT" passwd -l root >/dev/null
+fi
 arch-chroot "$MNT" systemctl enable NetworkManager.service bluetooth.service earlyoom.service nftables.service fstrim.timer >/dev/null 2>&1
 [[ -n $CC ]] && echo "options cfg80211 ieee80211_regdom=$CC" > "$MNT/etc/modprobe.d/cfg80211.conf"
 arch-chroot "$MNT" systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1
@@ -143,7 +216,7 @@ echo "== Installing the bootloader"
 sed -i -e 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="quiet loglevel=3 vt.global_cursor_default=0"/' \
        -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=2/' "$MNT/etc/default/grub"
 if ((UEFI)); then
-    arch-chroot "$MNT" grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=ConsoleOS --removable
+    arch-chroot "$MNT" grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=Hexplay --removable
 else
     arch-chroot "$MNT" grub-install --target=i386-pc "$DISK"
 fi
@@ -151,5 +224,5 @@ arch-chroot "$MNT" grub-mkconfig -o /boot/grub/grub.cfg
 
 sync
 echo
-echo "== Done. ConsoleOS is installed on $DISK."
+echo "== Done. Hexplay is installed on $DISK."
 echo "Remove the USB stick / ISO, then type: reboot"

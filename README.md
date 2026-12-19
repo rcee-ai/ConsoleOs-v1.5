@@ -22,11 +22,12 @@ sudo pacman -S archiso
 bash build.sh                 # base image
 bash build.sh --steam         # + Steam (Big Picture), gamescope, 32-bit graphics libraries
 bash build.sh --emulators     # + RetroArch and a few cores
+bash build.sh --legacy-bios   # BIOS-only image for older legacy firmware (not UEFI bootable)
 ```
 
 On GitHub (no software to install): put this project at the root of a repository, save `github-workflow/build-iso.yml`
 as `.github/workflows/build-iso.yml`, then open the repo's **Actions** tab > *Build ConsoleOS ISO* > **Run workflow**
-(tick Steam / emulators if you want them). After about 20 to 40 minutes, download the ISO from the run's **Artifacts** section.
+(tick Steam / emulators if you want them; tick **legacy_bios** for the BIOS-only image for older firmware). After about 20 to 40 minutes, download the ISO from the run's **Artifacts** section.
 
 On anything else with Docker (Ubuntu, Fedora, macOS, Windows with WSL2):
 
@@ -54,7 +55,17 @@ Real hardware: write the ISO to a USB stick with Ventoy, Rufus (DD mode) or `sud
 
 ## 3. Install it to a disk (needed to keep games)
 
-The ISO on its own is a live image: it forgets everything on reboot. To keep your games, install it:
+The recommended method is the controller-operated **Install Hexplay** option on the live home screen:
+
+1. Boot the ISO and choose **Install Hexplay**.
+2. Select the internal HDD or SSD. USB/removable drives, the live boot drive, mounted drives, and disks smaller than 32 GiB are excluded.
+3. Review the selected drive and confirm. Hexplay uses the largest contiguous unallocated region; existing partitions are preserved.
+4. Keep the machine connected to the internet while Hexplay installs the system and bootloader.
+5. When installation completes, shut down, remove the USB stick / ISO, then start the computer.
+
+The graphical installer passes the exact selected device path to the installer, which validates it again before partitioning. The target must use GPT and contain one contiguous unallocated region large enough for a 512 MiB EFI partition (UEFI) or 1 MiB BIOS-boot partition (Legacy BIOS), plus at least 30 GiB for Hexplay. It adds partitions only inside that free region and formats only the new Hexplay partitions. MBR disks, damaged GPT layouts, and insufficient free space are rejected without automatic conversion. It locks the root account on this graphical install; use the live USB for recovery and maintenance that requires a root shell.
+
+A terminal-based installer remains available for debugging:
 
 1. Boot the ISO. In a VM, first add a **virtual disk of 60 GB or more** (more room for games is better).
 2. Press **Ctrl+Alt+F2** (VirtualBox: Input > Keyboard > Insert Ctrl-Alt-F2) to get a text login.
@@ -66,8 +77,7 @@ The ISO on its own is a live image: it forgets everything on reboot. To keep you
    (a VM's network works automatically; for Wi-Fi run `nmtui` first).
 5. When it says Done: remove the ISO (VirtualBox: Devices > Optical Drives > Remove disk from virtual drive), then type `reboot`.
 
-**It erases the whole disk it installs to.** On a real PC use a spare drive, never the one that holds Windows.
-Try it in a VM with a fresh virtual disk first: the installer was written without being run on real hardware.
+**Back up important data before changing partitions.** The installer is designed to preserve existing partitions, but it has not yet passed a real hardware installation test. Test first in a VM using a GPT virtual disk with an existing partition and a separate 35 GiB or larger unallocated region. Do not proceed if the installer reports MBR, invalid GPT, or insufficient free space.
 
 ## 4. Adding your Windows games from a flash drive
 
@@ -93,8 +103,8 @@ ConsoleOS configures it for a game console:
 | Memory | Swap lives in compressed RAM (zram, zstd, up to 4 GB): fast, no SSD wear. `earlyoom` kills the biggest memory hog (the game) before the system freezes, never the UI. Kernel memory settings tuned for zram and Windows games (`vm.max_map_count`). | `overlay/airootfs/etc/systemd/zram-generator.conf`, `etc/default/earlyoom`, `etc/sysctl.d/99-consoleos.conf` |
 | Disk | ext4 with `noatime`, weekly TRIM for SSDs (`fstrim.timer`), a **Storage** screen showing free space and per-game size, with removal (also deletes the game's Wine data). | installer, `StoragePanel.qml` |
 | Files | Games are copied to `~/Games` on the console's own disk; each game gets its own Wine prefix so games can't break each other. | `consoleos-wine`, `GamesPanel.qml` |
-| Security | Firewall blocks all inbound connections (nftables). No SSH server. The console user has no password and can only: manage Wi-Fi, mount USB drives, shut down or restart, and run the one update command. Kernel hardening (hidden kernel pointers and logs, BPF restrictions, anti-spoofing). Installer sets a root password. Updates from **Settings > About**. | `etc/nftables.conf`, `etc/polkit-1/rules.d/`, `etc/sudoers.d/`, `etc/sysctl.d/` |
-| Wi-Fi | Wi-Fi power saving off (no lag spikes), random MAC while scanning, country code set by the installer so 5 GHz and 6 GHz channels work, band shown per network, saved networks can be forgotten (X), clear message when there's no adapter. | `etc/NetworkManager/conf.d/`, installer, `WifiPanel.qml` |
+| Security | Firewall blocks all inbound connections (nftables). No SSH server. The console user has no password and can only: manage Wi-Fi, mount USB drives, shut down or restart, and run the one update command. Kernel hardening (hidden kernel pointers and logs, BPF restrictions, anti-spoofing). Installer sets a root password for terminal installs; the graphical installer locks root. | `etc/nftables.conf`, `etc/polkit-1/rules.d/`, `etc/sudoers.d/`, `etc/sysctl.d/` |
+| Wi-Fi | Wi-Fi power saving off (no lag spikes), random MAC while scanning, country code can be set during terminal installation; graphical installation currently keeps the system default, band shown per network, saved networks can be forgotten (X), clear message when there's no adapter. | installer, `WifiPanel.qml` |
 
 Not covered: full-disk encryption (it would stop unattended boot), Secure Boot, a partition editor, dual-boot.
 Windows games run in Wine, which is **not a sandbox**: only copy games you trust.
@@ -124,7 +134,6 @@ python3 launcher/main.py --windowed --demo
 | Start | Menu key | Power menu / Done |
 | LB, RB | Page Up, Page Down | Jump four tiles |
 
-
 ## Adding games
 
 The home rail shows, in this order:
@@ -143,8 +152,7 @@ Entries whose program isn't installed are hidden. For landscape game artwork, pl
 
 ## Debugging
 
-- **Debug shell:** Ctrl+Alt+F2. The root account has no password on this development image, so
-  set one (or remove the root autologin template) before you ship it to anyone else.
+- **Debug shell:** Ctrl+Alt+F2. The root account has no password on the live ISO. On an installed system created by the graphical installer, boot the live USB for root-level recovery.
 - **Log:** `~/.local/state/consoleos/session.log` (as user `console`).
 - **Self-healing startup:** the launcher signals when its first frame is on screen. If that doesn't happen within 30 seconds,
   the session retries with software rendering (VMs start in software mode automatically). If that fails too, or the UI keeps
@@ -170,7 +178,7 @@ Rename the system in `launcher/qml/Theme.qml` (`osName`) and `iso_name` in `buil
 ## Limits of this first version
 
 - Run from the ISO without installing, it's a live image: it forgets Wi-Fi passwords and copied games on reboot. Install it to a disk (section 3).
-- The installer wipes a whole disk and has no dual-boot option yet.
+- The installer does not currently support MBR disks or automatically convert them. It requires GPT and contiguous free space; test it in a VM before using it on a machine with important data.
 - Proprietary NVIDIA drivers aren't included (open-source drivers are). See the comment in `overlay/packages.txt`.
 - Not tested on real hardware or in an actual archiso build from this environment. The UI itself was run and screenshotted headless;
   the installer, Wine launcher and USB mounting were written but never run.

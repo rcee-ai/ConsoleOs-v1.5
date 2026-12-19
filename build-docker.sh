@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the ISO from any OS that has Docker (Ubuntu, Fedora, macOS, Windows with WSL2).
-# Usage: ./build-docker.sh [--steam] [--emulators]
+# Usage: ./build-docker.sh [--steam] [--emulators] [--legacy-bios]
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 docker run --rm --privileged \
