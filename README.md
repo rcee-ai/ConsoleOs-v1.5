@@ -27,7 +27,7 @@ bash build.sh --legacy-bios   # BIOS-only image for older legacy firmware (not U
 
 On GitHub (no software to install): put this project at the root of a repository, save `github-workflow/build-iso.yml`
 as `.github/workflows/build-iso.yml`, then open the repo's **Actions** tab > *Build ConsoleOS ISO* > **Run workflow**
-(tick Steam / emulators if you want them). After about 20 to 40 minutes, download the ISO from the run's **Artifacts** section.
+(tick Steam / emulators if you want them; tick **legacy_bios** for the BIOS-only image for older firmware). After about 20 to 40 minutes, download the ISO from the run's **Artifacts** section.
 
 On anything else with Docker (Ubuntu, Fedora, macOS, Windows with WSL2):
 
