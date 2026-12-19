@@ -63,10 +63,35 @@ jobs:
             '
           ls -lh out
 
+      - name: Generate ISO checksum
+        run: |
+          cd out
+          sha256sum *.iso > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Upload the ISO
         uses: actions/upload-artifact@v4
         with:
           name: consoleos-iso
-          path: out/*.iso
+          path: |
+            out/*.iso
+            out/SHA256SUMS
           compression-level: 0
           retention-days: 14
+
+      - name: Verify uploaded artifact round-trip
+        uses: actions/download-artifact@v4
+        with:
+          name: consoleos-iso
+          path: artifact-check
+
+      - name: Test downloaded ISO and checksum
+        run: |
+          set -euo pipefail
+          cd artifact-check
+          iso="$(find . -maxdepth 1 -type f -name '*.iso' -print -quit)"
+          test -n "$iso"
+          test -s "$iso"
+          sha256sum -c SHA256SUMS
+          file "$iso"
+          stat -c 'Verified ISO size: %s bytes' "$iso"
