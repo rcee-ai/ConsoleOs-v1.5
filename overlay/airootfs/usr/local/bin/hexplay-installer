@@ -33,15 +33,25 @@ def boot_disk():
 
 
 def free_extent(device):
-    first = call(["sgdisk", "-F", device])
-    last = call(["sgdisk", "-E", device])
     sector = call(["blockdev", "--getss", device])
+    table = call(["parted", "-m", "-s", device, "unit", "s", "print", "free"])
     try:
-        start, end, sector_size = int(first.stdout.strip()), int(last.stdout.strip()), int(sector.stdout.strip())
-        if first.returncode or last.returncode or sector.returncode or end < start or sector_size <= 0:
+        sector_size = int(sector.stdout.strip())
+        if sector.returncode or table.returncode or sector_size <= 0:
             return None
-        return start, end, sector_size, (end - start + 1) * sector_size
-    except ValueError:
+        extents = []
+        for line in table.stdout.splitlines():
+            fields = line.rstrip(";").split(":")
+            if len(fields) >= 5 and fields[-1] == "free":
+                start = int(fields[1].rstrip("s"))
+                end = int(fields[2].rstrip("s"))
+                if end >= start:
+                    extents.append((start, end, (end - start + 1) * sector_size))
+        if not extents:
+            return None
+        start, end, size = max(extents, key=lambda item: item[2])
+        return start, end, sector_size, size
+    except (ValueError, IndexError):
         return None
 
 
@@ -78,7 +88,7 @@ def candidates():
             free_text = f"{available / 1024**3:.1f} GiB (existing Hexplay partition)"
             mode = "resume"
         else:
-            if (disk.get("pttype") or "").lower() != "gpt":
+            if (disk.get("pttype") or "").lower() not in {"gpt", "dos"}:
                 continue
             extent = free_extent(device)
             if not extent:
@@ -98,6 +108,7 @@ def candidates():
             "free_space": free_text,
             "free_bytes": available,
             "partition_mode": mode,
+            "partition_table": (disk.get("pttype") or "").upper(),
             "has_efi_partition": efi,
             "transport": disk.get("tran") or "Internal",
             "boot_mode": "UEFI" if Path("/sys/firmware/efi").exists() else "Legacy BIOS",
