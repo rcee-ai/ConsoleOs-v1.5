@@ -8,11 +8,11 @@ IMAGE=/opt/consoleos/system-image.squashfs
 [[ -s $IMAGE ]] || { echo "Missing prepared Hexplay system image: $IMAGE"; exit 1; }
 MNT=/mnt/consoleos-target
 UEFI=0; [[ -d /sys/firmware/efi ]] && UEFI=1
-TARGET_ARG=""
+TARGET_ARG=""; MODE=""; START_ARG=""; END_ARG=""
 if (($#)); then
-    [[ $# -eq 2 && $1 == "--target" ]] || { echo "Usage: consoleos-install [--target /dev/DISK]"; exit 1; }
-    TARGET_ARG="$2"
-    [[ "$TARGET_ARG" =~ ^/dev/[A-Za-z0-9]+$ ]] || { echo "Invalid target disk path."; exit 1; }
+    [[ $# -eq 8 && $1 == "--target" && $3 == "--mode" && $5 == "--start-sector" && $7 == "--end-sector" ]] || { echo "Invalid installer arguments."; exit 1; }
+    TARGET_ARG="$2"; MODE="$4"; START_ARG="$6"; END_ARG="$8"
+    [[ "$TARGET_ARG" =~ ^/dev/[A-Za-z0-9]+$ && "$MODE" =~ ^(free|erase)$ && "$START_ARG" =~ ^[0-9]+$ && "$END_ARG" =~ ^[0-9]+$ ]] || { echo "Invalid target, mode or sectors."; exit 1; }
 fi
 
 cleanup() { umount -R "$MNT" 2>/dev/null || true; }
@@ -22,7 +22,7 @@ echo "== Hexplay installer =="
 echo "Boot mode: $([[ $UEFI == 1 ]] && echo UEFI || echo 'BIOS (legacy)')"
 
 # --- validate the prepared payload ------------------------------------------
-for cmd in unsquashfs; do
+for cmd in unsquashfs parted; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
 done
 echo "Validating the prepared Hexplay system image..."
@@ -73,16 +73,12 @@ fi
 
 echo
 lsblk "$DISK"
-echo
-echo "Hexplay will use only unallocated space on $DISK. Existing partitions will be preserved."
-if [[ -z "$TARGET_ARG" ]]; then
-    read -rp "Type the disk name ($DISK) to confirm the free-space install: " ans
-    [[ $ans == "$DISK" ]] || { echo "Cancelled."; exit 1; }
-    read -rp "Set a root password for the debug shell: " -s ROOTPW; echo
-    [[ -n $ROOTPW ]] || { echo "Password can't be empty."; exit 1; }
+[[ -n "$TARGET_ARG" ]] || { echo "Launch from graphical installer."; exit 1; }
+ROOTPW=""
+if [[ "$MODE" == "free" ]]; then
+    echo "Selected unallocated sectors: $START_ARG-$END_ARG. Existing partitions will be preserved."
 else
-    echo "Target disk was selected in the Hexplay installer; only unallocated space will be used."
-    ROOTPW=""
+    echo "WARNING: ERASE ENTIRE DISK $DISK. ALL PARTITIONS AND FILES WILL BE DESTROYED."
 fi
 
 read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip): " CC
@@ -107,51 +103,57 @@ done < <(swapon --noheadings --raw --output NAME 2>/dev/null || true)
 disk_bytes="$(blockdev --getsize64 "$DISK")"
 (( disk_bytes >= 32 * 1024 * 1024 * 1024 )) || { echo "Disk is smaller than the 32 GiB minimum."; exit 1; }
 
-# --- allocate only in existing unallocated space ---------------------------
-# Never erase signatures or recreate the partition table. This installer accepts
-# GPT only; converting an MBR disk automatically would risk existing partitions.
-echo "== Checking free space on $DISK"
-PTTYPE="$(blkid -p -s PTTYPE -o value "$DISK" 2>/dev/null || true)"
-if [[ "$PTTYPE" != "gpt" ]]; then
-    echo "Unsupported partition table: ${PTTYPE:-unknown}. No changes made."
-    echo "This safe installer currently requires GPT. Do not convert the disk here."
-    exit 1
-fi
-if ! sgdisk -v "$DISK" >/tmp/hexplay-gpt-check.log 2>&1; then
-    cat /tmp/hexplay-gpt-check.log
-    echo "GPT validation failed. No changes made."
-    exit 1
-fi
-FREE_FIRST="$(sgdisk -F "$DISK" 2>/dev/null | tr -d '[:space:]')"
-FREE_LAST="$(sgdisk -E "$DISK" 2>/dev/null | tr -d '[:space:]')"
-[[ "$FREE_FIRST" =~ ^[0-9]+$ && "$FREE_LAST" =~ ^[0-9]+$ && "$FREE_LAST" -gt "$FREE_FIRST" ]] || {
-    echo "No contiguous unallocated GPT region found. No changes made."; exit 1;
-}
+# --- allocate only in the selected free region, or initialize the whole disk
 SECTOR_SIZE="$(blockdev --getss "$DISK")"
 ALIGN_SECTORS=$((1024 * 1024 / SECTOR_SIZE))
-(( ALIGN_SECTORS > 0 )) || { echo "Unsupported disk sector size. No changes made."; exit 1; }
+((ALIGN_SECTORS > 0)) || { echo "Unsupported sector size."; exit 1; }
+if [[ "$MODE" == "free" ]]; then
+    PTTYPE="$(blkid -p -s PTTYPE -o value "$DISK" 2>/dev/null || true)"
+    [[ "$PTTYPE" == "gpt" ]] || { echo "Free-space mode requires GPT. No changes made."; exit 1; }
+    sgdisk -v "$DISK" >/tmp/hexplay-gpt-check.log 2>&1 || { cat /tmp/hexplay-gpt-check.log; echo "GPT validation failed."; exit 1; }
+    FREE_FIRST="$START_ARG"; FREE_LAST="$END_ARG"
+    parted -m -s "$DISK" unit s print free > /tmp/hexplay-free-map.txt
+    python3 - "$FREE_FIRST" "$FREE_LAST" /tmp/hexplay-free-map.txt <<'PYFREE'
+import sys
+first,last=map(int,sys.argv[1:3])
+valid=False
+for line in open(sys.argv[3],encoding="utf-8"):
+    fields=line.rstrip(";\n").split(":")
+    if len(fields)>=5 and fields[-1].strip().lower()=="free":
+        try:
+            if int(fields[1].rstrip("s"))==first and int(fields[2].rstrip("s"))==last:
+                valid=True
+        except ValueError:
+            pass
+if not valid:
+    raise SystemExit("Selected unallocated range changed. No disk changes made.")
+PYFREE
+else
+    echo "Creating a new GPT on $DISK. ALL DATA WILL BE LOST."
+    sgdisk --zap-all "$DISK"
+    sgdisk -o "$DISK"
+    FREE_FIRST=2048
+    FREE_LAST=$(($(blockdev --getsz "$DISK") - 34))
+fi
 START=$(( ((FREE_FIRST + ALIGN_SECTORS - 1) / ALIGN_SECTORS) * ALIGN_SECTORS ))
 if ((UEFI)); then
-    BOOT_SECTORS=$((512 * 1024 * 1024 / SECTOR_SIZE))
-    BOOT_TYPE="EF00"; BOOT_NAME="Hexplay-EFI"
+    BOOT_SECTORS=$((512 * 1024 * 1024 / SECTOR_SIZE)); BOOT_TYPE="EF00"; BOOT_NAME="Hexplay-EFI"
 else
-    BOOT_SECTORS=$((1024 * 1024 / SECTOR_SIZE))
-    BOOT_TYPE="EF02"; BOOT_NAME="Hexplay-BIOS-boot"
+    BOOT_SECTORS=$((1024 * 1024 / SECTOR_SIZE)); BOOT_TYPE="EF02"; BOOT_NAME="Hexplay-BIOS-boot"
 fi
 BOOT_END=$((START + BOOT_SECTORS - 1))
 ROOT_START=$(( ((BOOT_END + 1 + ALIGN_SECTORS - 1) / ALIGN_SECTORS) * ALIGN_SECTORS ))
 ROOT_SECTORS=$((FREE_LAST - ROOT_START + 1))
 MIN_ROOT_SECTORS=$((30 * 1024 * 1024 * 1024 / SECTOR_SIZE))
 if ((ROOT_SECTORS < MIN_ROOT_SECTORS)); then
-    echo "Largest free region is too small. Need 512 MiB boot space plus at least 30 GiB root space. No changes made."
-    exit 1
+    echo "Selected region too small: need 512 MiB boot plus 30 GiB system."; exit 1
 fi
 MAX_PART="$(sgdisk -p "$DISK" | awk '/^[[:space:]]*[0-9]+[[:space:]]/ { if ($1+0>m) m=$1+0 } END { print m+0 }')"
 BOOT_PART=$((MAX_PART + 1)); ROOT_PART=$((MAX_PART + 2))
-if ((ROOT_PART > 128)); then echo "GPT partition table has no free entry slots. No changes made."; exit 1; fi
+if ((ROOT_PART > 128)); then echo "No free GPT partition entries."; exit 1; fi
 p=""; [[ "$DISK" == *[0-9] ]] && p="p"
 EFI=""; ROOT="${DISK}${p}${ROOT_PART}"
-echo "Using free sectors $START-$FREE_LAST; existing partitions will not be formatted."
+echo "Using selected sectors $START-$FREE_LAST."
 umount -R "$MNT" 2>/dev/null || true
 sgdisk -n "${BOOT_PART}:${START}:${BOOT_END}" -t "${BOOT_PART}:${BOOT_TYPE}" -c "${BOOT_PART}:${BOOT_NAME}" "$DISK" >/dev/null
 sgdisk -n "${ROOT_PART}:${ROOT_START}:${FREE_LAST}" -t "${ROOT_PART}:8300" -c "${ROOT_PART}:Hexplay" "$DISK" >/dev/null
