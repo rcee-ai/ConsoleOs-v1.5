@@ -23,8 +23,11 @@ jobs:
           ! grep -Eq 'wipefs[[:space:]]+-af[[:space:]]+"\$DISK"|sgdisk[[:space:]]+-Zo[[:space:]]+"\$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
           grep -Fq 'unsquashfs -f -d "$MNT" "$IMAGE"' overlay/airootfs/usr/local/bin/consoleos-install
           grep -Fq 'Validating the prepared Hexplay system image' overlay/airootfs/usr/local/bin/consoleos-install
-          grep -Fq 'sgdisk -F "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
-          grep -Fq 'sgdisk -E "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'MODE' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'sgdisk --zap-all "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'parted -m -s "$DISK" unit s print free' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'free_regions' overlay/airootfs/usr/local/bin/hexplay-installer
+          grep -Fq 'Erase entire drive' launcher/qml/InstallerScreen.qml
           grep -Fq -- '--legacy-bios' build.sh
       - name: Check launcher Python syntax
         run: python3 -m py_compile launcher/main.py launcher/backend.py launcher/identity.py launcher/config.py
