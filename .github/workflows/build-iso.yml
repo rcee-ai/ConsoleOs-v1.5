@@ -45,7 +45,7 @@ jobs:
             archlinux:latest bash -c '
               set -euo pipefail
               pacman-key --init && pacman-key --populate archlinux
-              pacman -Syu --noconfirm archiso
+              pacman -Syu --noconfirm archiso arch-install-scripts squashfs-tools
               # find build.sh even if the project sits in a sub-folder of the repo
               proj="$(dirname "$(find /src -maxdepth 3 -name build.sh -not -path "*/build/*" | head -n1)")"
               cp -r "$proj" /work && cd /work
