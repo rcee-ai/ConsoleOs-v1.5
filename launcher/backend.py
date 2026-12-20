@@ -769,16 +769,16 @@ class Backend(QObject):
     def scanInstallDisks(self):
         if not Path("/run/archiso").exists():
             self.installerDisks.emit([])
-            self.installerLog.emit("Hexplay is already installed. The installer is available from the live USB.")
+            self.installerLog.emit("Launch the installer from the live USB.")
             return
         threading.Thread(target=self._scan_install_disks, daemon=True).start()
 
     def _scan_install_disks(self):
         try:
             p = subprocess.run(["pkexec", "/usr/local/bin/hexplay-installer", "--list-json"],
-                               capture_output=True, text=True, timeout=35)
+                               capture_output=True, text=True, timeout=45)
             if p.returncode != 0:
-                self.installerLog.emit((p.stderr or p.stdout or "Administrator permission was not granted.").strip())
+                self.installerLog.emit((p.stderr or p.stdout or "Disk scan failed.").strip())
                 self.installerDisks.emit([])
                 return
             payload = json.loads(p.stdout)
@@ -788,18 +788,27 @@ class Backend(QObject):
             self.installerLog.emit(f"Could not inspect disks: {exc}")
             self.installerDisks.emit([])
 
-    @Slot(str)
-    def installHexplay(self, device):
-        if not re.fullmatch(r"/dev/[A-Za-z0-9]+", device) or not Path("/run/archiso").exists():
-            self.installerDone.emit(False, "Invalid target or installer is not running from the live USB.")
+    @Slot(str, str, int, int)
+    def installHexplay(self, device, mode, start_sector, end_sector):
+        if (not re.fullmatch(r"/dev/[A-Za-z0-9]+", device)
+                or mode not in ("free", "erase") or not Path("/run/archiso").exists()):
+            self.installerDone.emit(False, "Invalid target or installer is not running from live USB.")
             return
-        threading.Thread(target=self._install_hexplay, args=(device,), daemon=True).start()
+        if mode == "free" and (start_sector < 0 or end_sector <= start_sector):
+            self.installerDone.emit(False, "Invalid unallocated-space selection.")
+            return
+        if mode == "erase" and (start_sector != 0 or end_sector != 0):
+            self.installerDone.emit(False, "Invalid erase confirmation.")
+            return
+        threading.Thread(target=self._install_hexplay,
+                         args=(device, mode, start_sector, end_sector), daemon=True).start()
 
-    def _install_hexplay(self, device):
+    def _install_hexplay(self, device, mode, start_sector, end_sector):
         try:
-            p = subprocess.Popen(["pkexec", "/usr/local/bin/hexplay-installer", "--install", device],
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                 bufsize=1)
+            args = ["pkexec", "/usr/local/bin/hexplay-installer", "--install",
+                    device, mode, str(start_sector), str(end_sector), "--confirmed"]
+            p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, bufsize=1)
             tail = []
             for line in p.stdout:
                 line = line.rstrip()
@@ -808,12 +817,11 @@ class Backend(QObject):
                 self.installerLog.emit(line)
             rc = p.wait()
             if rc == 0:
-                self.installerDone.emit(True, "Hexplay installation completed. Shut down, remove the USB, then start the computer.")
+                self.installerDone.emit(True, "Hexplay installation completed. Shut down, remove USB, then start the computer.")
             else:
-                detail = "\\n".join(tail[-8:])
-                self.installerDone.emit(False, "Installation failed. The installer log is saved at /var/log/hexplay-installer.log. " + detail)
+                self.installerDone.emit(False, "Installation failed. Log: /var/log/hexplay-installer.log. " + "\\n".join(tail[-8:]))
         except (OSError, subprocess.SubprocessError) as exc:
-            self.installerDone.emit(False, f"Could not start the installer: {exc}")
+            self.installerDone.emit(False, f"Could not start installer: {exc}")
 
     # ---- updates ------------------------------------------------------
     @Slot()
