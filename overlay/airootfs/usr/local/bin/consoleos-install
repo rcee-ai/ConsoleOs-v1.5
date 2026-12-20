@@ -107,8 +107,14 @@ disk_bytes="$(blockdev --getsize64 "$DISK")"
 
 mapfile -t PKGS < "$PKGLIST"
 (("${#PKGS[@]}" > 0)) || { echo "The installation package list is empty."; exit 1; }
+echo "Refreshing package databases from the configured Arch repositories..."
+if ! pacman --config /opt/consoleos/pacman.conf -Sy --noconfirm >/tmp/hexplay-package-sync.log 2>&1; then
+    cat /tmp/hexplay-package-sync.log
+    echo "Could not refresh package databases. The disk has NOT been modified."
+    exit 1
+fi
 echo "Checking that all target packages are available before erasing anything..."
-if ! pacman -Sp --noconfirm --config /opt/consoleos/pacman.conf "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
+if ! pacman --config /opt/consoleos/pacman.conf -Sp --noconfirm "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
     cat /tmp/hexplay-package-preflight.log
     echo "Package preflight failed. The disk has NOT been modified."
     exit 1
