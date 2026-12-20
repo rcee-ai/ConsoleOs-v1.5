@@ -19,6 +19,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow  # noqa: F401  (makes rootObjects() return QQuickWindow)
 
 from backend import Backend
+from identity import HexplayIdentity
 from gamepad import Gamepad
 
 KEYS = {
@@ -90,11 +91,13 @@ def main():
         print(f"[launcher] splash exception: {exc!r}; continuing without splash", file=sys.stderr, flush=True)
 
     backend = Backend(demo=args.demo, windowed=args.windowed, skip_intro=args.no_intro)
+    identity = HexplayIdentity()
     if splash is not None:
         splash.setProperty("progress", 48)
         splash.setProperty("status", "Starting system services")
 
     engine.rootContext().setContextProperty("backend", backend)
+    engine.rootContext().setContextProperty("identity", identity)
     engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
     roots = engine.rootObjects()
     main_window = next((root for root in reversed(roots) if root is not splash), None)
