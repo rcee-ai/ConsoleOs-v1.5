@@ -13,11 +13,11 @@ Item {
         : [{ b: "A", t: "Select field" }, { b: "Start", t: "Continue" }, { b: "B", t: "Back" }]
     signal closed()
 
-    function reset() { fieldIndex = 0; mode = identity.signedIn ? "profile" : "signin" }
+    function reset() { fieldIndex = 0; mode = identity.signedIn ? "profile" : "signin"; identity.resume() }
     function handleKey(k) {
         if (keyboard.visible) { keyboard.handleKey(k); return }
         if (k === Qt.Key_Up) fieldIndex = Math.max(0, fieldIndex - 1)
-        else if (k === Qt.Key_Down) fieldIndex = Math.min(mode === "signup" ? 5 : 3, fieldIndex + 1)
+        else if (k === Qt.Key_Down) fieldIndex = Math.min(identity.signedIn ? 1 : mode === "signup" ? 5 : 4, fieldIndex + 1)
         else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) activateField()
         else if (k === Qt.Key_Escape) closed()
     }
@@ -32,7 +32,7 @@ Item {
         else if (mode === "signup" && fieldIndex === 2) keyboard.open("Display name", function(v) { displayValue = v })
         else if (mode === "signup" && fieldIndex === 3) keyboard.open("Username (optional)", function(v) { usernameValue = v })
         else if (fieldIndex === (mode === "signup" ? 4 : 2)) submit()
-        else if (fieldIndex === (mode === "signup" ? 5 : 3)) mode = mode === "signup" ? "signin" : "signup"
+        else if (mode === "signin" && fieldIndex === 3) identity.recoverPassword(emailValue)\n        else if (fieldIndex === (mode === "signup" ? 5 : 4)) mode = mode === "signup" ? "signin" : "signup"
     }
     function submit() {
         if (mode === "signup") identity.signUp(emailValue, passwordValue, displayValue, usernameValue)
@@ -71,7 +71,7 @@ Item {
             model: identity.signedIn ? ["Sign out", "Back"] :
                 (root.mode === "signup"
                     ? ["Email: " + (root.emailValue || "Select"), "Password: " + (root.passwordValue ? "••••••••" : "Select"), "Display name: " + (root.displayValue || "Select"), "Username: " + (root.usernameValue || "Optional"), "Create account", "Already have an account? Sign in"]
-                    : ["Email: " + (root.emailValue || "Select"), "Password: " + (root.passwordValue ? "••••••••" : "Select"), "Sign in", "Create a new account"])
+                    : ["Email: " + (root.emailValue || "Select"), "Password: " + (root.passwordValue ? "••••••••" : "Select"), "Sign in", "Forgot password?", "Create a new account"])
             delegate: Rectangle {
                 required property string modelData
                 required property int index
