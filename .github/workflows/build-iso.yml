@@ -65,8 +65,40 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-      # Publish only trusted builds from main. Feature branches and PR builds
-      # remain available as short-lived Actions artifacts, not public releases.
+      # GitHub Release assets have a 2 GiB per-file limit. Split the ISO
+      # into 1800 MiB pieces so the public release can accept every part.
+      - name: Prepare release assets
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          iso="$(find out -maxdepth 1 -name '*.iso' -print -quit)"
+          test -n "$iso"
+          mkdir -p out/release-assets
+          split -b 1800M -d -a 2 "$iso" out/release-assets/hexplay-iso.part-
+          (
+            cd out/release-assets
+            sha256sum hexplay-iso.part-* > SHA256SUMS
+          )
+          cat > out/release-assets/REASSEMBLE.txt <<'EOF'
+          HEXPLAY ISO REASSEMBLY
+
+          Download every hexplay-iso.part-* file into the same folder.
+
+          Windows Command Prompt:
+          copy /b hexplay-iso.part-00+hexplay-iso.part-01+hexplay-iso.part-02 Hexplay.iso
+
+          Linux:
+          cat hexplay-iso.part-* > Hexplay.iso
+
+          If the release contains more than three parts, include every part in
+          numeric order. Verify the resulting ISO against the SHA-256 checksum
+          for the original ISO shown in the GitHub Actions build log/artifact.
+          Do not flash an ISO until reassembly and checksum verification finish.
+          EOF
+          ls -lh out/release-assets
+
+      # Publish only trusted builds from main. Release assets are split below
+      # GitHub's 2 GiB per-file limit; the complete ISO remains an Actions artifact.
       - name: Publish Hexplay GitHub Release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -75,4 +107,5 @@ jobs:
           name: Hexplay Build ${{ github.run_number }}
           prerelease: true
           generate_release_notes: false
-          files: out/*.iso
+          files: |
+            out/release-assets/*
