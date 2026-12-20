@@ -67,35 +67,56 @@ def main():
           flush=True)
 
     engine = QQmlApplicationEngine()
-    engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Splash.qml")))
-    if not engine.rootObjects():
-        sys.exit(1)
-    splash = engine.rootObjects()[0]
-    splash.setProperty("progress", 12)
-    splash.setProperty("status", "Starting Hexplay")
+
+    def qml_warnings(warnings):
+        for warning in warnings:
+            print(f"[qml-warning] {warning.toString()}", file=sys.stderr, flush=True)
+
+    engine.warnings.connect(qml_warnings)
+
+    # The splash is cosmetic: if it fails to load (for example, a missing
+    # optional QML module), continue to the actual interface instead of exiting.
+    splash = None
+    try:
+        engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Splash.qml")))
+        roots = engine.rootObjects()
+        if roots:
+            splash = roots[0]
+            splash.setProperty("progress", 12)
+            splash.setProperty("status", "Starting Hexplay")
+        else:
+            print("[launcher] splash failed; continuing without splash", file=sys.stderr, flush=True)
+    except Exception as exc:
+        print(f"[launcher] splash exception: {exc!r}; continuing without splash", file=sys.stderr, flush=True)
 
     backend = Backend(demo=args.demo, windowed=args.windowed, skip_intro=args.no_intro)
-    splash.setProperty("progress", 48)
-    splash.setProperty("status", "Starting system services")
+    if splash is not None:
+        splash.setProperty("progress", 48)
+        splash.setProperty("status", "Starting system services")
 
     engine.rootContext().setContextProperty("backend", backend)
     engine.load(QUrl.fromLocalFile(str(HERE / "qml" / "Main.qml")))
     roots = engine.rootObjects()
-    if len(roots) < 2:
+    main_window = next((root for root in reversed(roots) if root is not splash), None)
+    if main_window is None:
+        print("[launcher] FATAL: Main.qml did not create a window; see QML warnings above",
+              file=sys.stderr, flush=True)
         sys.exit(1)
-    main_window = roots[-1]
+
     main_window.setVisible(False)
-    splash.setProperty("progress", 82)
-    splash.setProperty("status", "Preparing interface")
+    if splash is not None:
+        splash.setProperty("progress", 82)
+        splash.setProperty("status", "Preparing interface")
 
-    # Switch only after the main window has been created. The short final hold
-    # lets the progress bar finish without pretending to report kernel boot progress.
-    def reveal_main_window():
-        splash.setProperty("progress", 100)
-        splash.setProperty("status", "Ready")
-        QTimer.singleShot(2500, lambda: (splash.close(), main_window.setVisible(True)))
+        # Keep the branded splash only when it loaded successfully.
+        def reveal_main_window():
+            splash.setProperty("progress", 100)
+            splash.setProperty("status", "Ready")
+            QTimer.singleShot(1200, lambda: (splash.close(), main_window.setVisible(True)))
 
-    QTimer.singleShot(280, reveal_main_window)
+        QTimer.singleShot(280, reveal_main_window)
+    else:
+        main_window.setVisible(True)
 
     # Tell the session script the UI is really on screen (it falls back to software rendering otherwise).
     ready = os.environ.get("CONSOLEOS_READY_FILE")
