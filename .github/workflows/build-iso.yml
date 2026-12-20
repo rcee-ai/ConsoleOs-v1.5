@@ -79,21 +79,24 @@ jobs:
             cd out/release-assets
             sha256sum hexplay-iso.part-* > SHA256SUMS
           )
-          cat > out/release-assets/REASSEMBLE.txt <<'EOF'
+          sha256sum "$iso" | awk '{print $1 "  Hexplay.iso"}' > out/release-assets/ORIGINAL_ISO_SHA256.txt
+          parts=(out/release-assets/hexplay-iso.part-*)
+          win_join="$(printf '%s+' "${parts[@]##*/}")"
+          win_join="${win_join%+}"
+          cat > out/release-assets/REASSEMBLE.txt <<EOF
           HEXPLAY ISO REASSEMBLY
 
           Download every hexplay-iso.part-* file into the same folder.
 
           Windows Command Prompt:
-          copy /b hexplay-iso.part-00+hexplay-iso.part-01+hexplay-iso.part-02 Hexplay.iso
+          copy /b ${win_join//+/+} Hexplay.iso
 
           Linux:
           cat hexplay-iso.part-* > Hexplay.iso
 
-          If the release contains more than three parts, include every part in
-          numeric order. Verify the resulting ISO against the SHA-256 checksum
-          for the original ISO shown in the GitHub Actions build log/artifact.
-          Do not flash an ISO until reassembly and checksum verification finish.
+          Verify the downloaded part files with SHA256SUMS before reassembly.
+          Then verify Hexplay.iso against ORIGINAL_ISO_SHA256.txt.
+          Do not flash the ISO until verification succeeds.
           EOF
           ls -lh out/release-assets
 
