@@ -26,5 +26,14 @@ jobs:
           grep -Fq 'sgdisk -F "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
           grep -Fq 'sgdisk -E "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
           grep -Fq -- '--legacy-bios' build.sh
+      - name: Check launcher Python syntax
+        run: python3 -m py_compile launcher/main.py launcher/backend.py launcher/identity.py launcher/config.py
+      - name: Check Hexplay ID integration points
+        run: |
+          grep -Fq "from identity import HexplayIdentity" launcher/main.py
+          grep -Fq 'setContextProperty("identity"' launcher/main.py
+          grep -Fq "AccountScreen" launcher/qml/Main.qml
+          grep -Fq "accountRequested" launcher/qml/HomeScreen.qml
+          grep -Fq "system-image.squashfs" build.sh
       - name: Check privileged helper syntax
         run: python3 -m py_compile overlay/airootfs/usr/local/bin/hexplay-installer
