@@ -32,7 +32,8 @@ Item {
         else if (mode === "signup" && fieldIndex === 2) keyboard.open("Display name", function(v) { displayValue = v })
         else if (mode === "signup" && fieldIndex === 3) keyboard.open("Username (optional)", function(v) { usernameValue = v })
         else if (fieldIndex === (mode === "signup" ? 4 : 2)) submit()
-        else if (mode === "signin" && fieldIndex === 3) identity.recoverPassword(emailValue)\n        else if (fieldIndex === (mode === "signup" ? 5 : 4)) mode = mode === "signup" ? "signin" : "signup"
+        else if (mode === "signin" && fieldIndex === 3) identity.recoverPassword(emailValue)
+        else if (fieldIndex === (mode === "signup" ? 5 : 4)) mode = mode === "signup" ? "signin" : "signup"
     }
     function submit() {
         if (mode === "signup") identity.signUp(emailValue, passwordValue, displayValue, usernameValue)
