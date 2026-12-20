@@ -11,15 +11,12 @@ Window {
     color: "#000000"
     title: "Hexplay"
 
-    property int progress: 0
-    property string status: "Starting Hexplay"
-
     Rectangle {
         anchors.fill: parent
         color: "#000000"
     }
 
-    // Reuse the repository's existing Hexplay mark. Keep the artwork untouched.
+    // Keep the existing Hexplay logo and startup sound.
     MediaPlayer {
         id: startupAudio
         audioOutput: AudioOutput { volume: 0.42 }
@@ -27,36 +24,50 @@ Window {
         Component.onCompleted: play()
     }
 
-    SequentialAnimation {
-        id: intro
-        running: true
-        NumberAnimation { target: mark; property: "opacity"; from: 0; to: 1; duration: 650; easing.type: Easing.OutCubic }
-        PauseAnimation { duration: 250 }
-        NumberAnimation { target: brand; property: "opacity"; from: 0; to: 1; duration: 650; easing.type: Easing.OutCubic }
-        PauseAnimation { duration: 450 }
-        NumberAnimation { target: progressTrack; property: "opacity"; from: 0; to: 1; duration: 350 }
-    }
-
     Column {
         anchors.centerIn: parent
-        spacing: 25
+        spacing: 24
 
         Image {
             id: mark
             anchors.horizontalCenter: parent.horizontalCenter
             source: "../assets/hexplay-mark.svg"
-            sourceSize.width: 264
-            sourceSize.height: 264
-            width: 264
-            height: 264
+            sourceSize.width: 220
+            sourceSize.height: 220
+            width: 220
+            height: 220
             fillMode: Image.PreserveAspectFit
             smooth: true
             opacity: 0
-            scale: 0.88
-            SequentialAnimation on scale {
+            scale: 0.94
+
+            ParallelAnimation {
                 running: true
-                NumberAnimation { from: 0.88; to: 1.04; duration: 850; easing.type: Easing.OutCubic }
-                NumberAnimation { to: 1.0; duration: 350; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    target: mark
+                    property: "opacity"
+                    from: 0
+                    to: 1
+                    duration: 700
+                    easing.type: Easing.OutCubic
+                }
+                SequentialAnimation {
+                    NumberAnimation {
+                        target: mark
+                        property: "scale"
+                        from: 0.94
+                        to: 1.02
+                        duration: 850
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: mark
+                        property: "scale"
+                        to: 1.0
+                        duration: 250
+                        easing.type: Easing.OutCubic
+                    }
+                }
             }
         }
 
@@ -70,55 +81,14 @@ Window {
             font.weight: Font.DemiBold
             font.letterSpacing: 7
             opacity: 0
-        }
 
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "YOUR WORLD IN PLAY"
-            color: "#777777"
-            font.family: "Noto Sans"
-            font.pixelSize: 10
-            font.letterSpacing: 3
-            opacity: 0.9
-        }
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "RCEE STUDIOS"
-            color: "#555b68"
-            font.family: "Noto Sans"
-            font.pixelSize: 9
-            font.letterSpacing: 3
-        }
-
-        Item {
-            id: progressTrack
-            width: 360
-            height: 3
-            opacity: 0
-            Rectangle {
-                anchors.fill: parent
-                radius: 2
-                color: "#303030"
+            NumberAnimation on opacity {
+                from: 0
+                to: 1
+                duration: 650
+                easing.type: Easing.OutCubic
+                running: true
             }
-            Rectangle {
-                width: parent.width * splash.progress / 100
-                height: parent.height
-                radius: 2
-                color: "#ffffff"
-                Behavior on width {
-                    NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
-                }
-            }
-        }
-
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: splash.status
-            color: "#8c8c8c"
-            font.family: "Noto Sans"
-            font.pixelSize: 13
-            opacity: 0.9
         }
     }
 }
