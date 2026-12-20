@@ -62,3 +62,5 @@ nftables
 sudo
 wireless-regdb
 iw
+
+squashfs-tools
