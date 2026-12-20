@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Window
-import QtMultimedia
 
 Window {
     id: splash
@@ -16,14 +15,7 @@ Window {
         color: "#000000"
     }
 
-    // Keep the existing Hexplay logo and startup sound.
-    MediaPlayer {
-        id: startupAudio
-        audioOutput: AudioOutput { volume: 0.42 }
-        source: Qt.resolvedUrl("../../sounds/startup.wav")
-        Component.onCompleted: play()
-    }
-
+    // Keep startup branding independent from optional audio plugins.
     Column {
         anchors.centerIn: parent
         spacing: 24
