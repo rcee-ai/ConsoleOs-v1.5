@@ -25,3 +25,6 @@ begin
   return new;
 end;
 $$;
+
+-- This function is only intended to run as the auth.users trigger.
+revoke execute on function public.hexplay_create_profile_for_user() from public, anon, authenticated;
