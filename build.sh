@@ -13,6 +13,7 @@ cd "$(dirname "$(readlink -f "$0")")"
 RELENG="${RELENG_DIR:-/usr/share/archiso/configs/releng}"
 PROFILE=build/profile
 WORK=build/work
+IMAGE_ROOT=build/hexplay-image-root
 OUT=out
 WITH_STEAM=0; WITH_EMU=0; PREPARE_ONLY=0; LEGACY_BIOS=0
 
@@ -40,6 +41,7 @@ printf 'Working directory: %s\\nRELENG: %s\\nPROFILE: %s\\n' "$PWD" "$RELENG" "$
 ls -ld "$RELENG" . build "$OUT" 2>&1 || true
 $SUDO rm -rf "$PROFILE" "$WORK"
 mkdir -p build "$OUT"
+$SUDO rm -rf "$IMAGE_ROOT"
 mkdir -p "$PROFILE"
 cp -a "$RELENG/." "$PROFILE/"
 AIROOT="$PROFILE/airootfs"
@@ -91,6 +93,40 @@ cp "$PROFILE/pacman.conf" "$AIROOT/opt/consoleos/pacman.conf"
 # We disable the stock mirror-ranking service, so ship a working mirror.
 mkdir -p "$AIROOT/etc/pacman.d"
 echo 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' > "$AIROOT/etc/pacman.d/mirrorlist"
+
+# --- build the installable Hexplay system image ----------------------------
+# The live ISO and the installed system are built from the same package set and
+# overlay. Installation therefore deploys a tested root filesystem instead of
+# resolving packages on the user's machine.
+mkdir -p "$IMAGE_ROOT"
+mapfile -t TARGET_PKGS < <(
+    { printf '%s\n' base linux linux-firmware intel-ucode amd-ucode; cat "${lists[@]}"; } |
+    sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' | sort -u
+)
+echo "==> Preparing the installed Hexplay root filesystem"
+$SUDO pacstrap -C "$PROFILE/pacman.conf" -c -K "$IMAGE_ROOT" "${TARGET_PKGS[@]}"
+$SUDO cp -a overlay/airootfs/. "$IMAGE_ROOT/"
+$SUDO mkdir -p "$IMAGE_ROOT/opt/consoleos"
+$SUDO cp -a launcher sounds "$IMAGE_ROOT/opt/consoleos/"
+$SUDO find "$IMAGE_ROOT/opt/consoleos" -name __pycache__ -prune -exec rm -rf {} +
+$SUDO chmod +x "$IMAGE_ROOT"/usr/local/bin/consoleos-* "$IMAGE_ROOT/usr/local/bin/hexplay-installer" "$IMAGE_ROOT/opt/consoleos/launcher/main.py"
+$SUDO mkdir -p "$IMAGE_ROOT/home/console"
+$SUDO sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$IMAGE_ROOT/etc/locale.gen"
+$SUDO arch-chroot "$IMAGE_ROOT" locale-gen >/dev/null
+$SUDO ln -sf /usr/share/zoneinfo/UTC "$IMAGE_ROOT/etc/localtime"
+echo 'LANG=en_US.UTF-8' | $SUDO tee "$IMAGE_ROOT/etc/locale.conf" >/dev/null
+echo 'KEYMAP=us' | $SUDO tee "$IMAGE_ROOT/etc/vconsole.conf" >/dev/null
+$SUDO systemctl --root="$IMAGE_ROOT" enable NetworkManager.service bluetooth.service earlyoom.service nftables.service fstrim.timer >/dev/null
+$SUDO mkdir -p "$IMAGE_ROOT/etc/systemd/user/sockets.target.wants" "$IMAGE_ROOT/etc/systemd/user/default.target.wants" "$IMAGE_ROOT/etc/systemd/user/pipewire.service.wants"
+$SUDO ln -sfn /usr/lib/systemd/user/pipewire.socket "$IMAGE_ROOT/etc/systemd/user/sockets.target.wants/pipewire.socket"
+$SUDO ln -sfn /usr/lib/systemd/user/pipewire-pulse.socket "$IMAGE_ROOT/etc/systemd/user/sockets.target.wants/pipewire-pulse.socket"
+$SUDO ln -sfn /usr/lib/systemd/user/wireplumber.service "$IMAGE_ROOT/etc/systemd/user/default.target.wants/wireplumber.service"
+$SUDO ln -sfn /usr/lib/systemd/user/wireplumber.service "$IMAGE_ROOT/etc/systemd/user/pipewire.service.wants/wireplumber.service"
+# Build kernel images in the prepared root so deployment does not need package hooks.
+$SUDO arch-chroot "$IMAGE_ROOT" mkinitcpio -P
+$SUDO mksquashfs "$IMAGE_ROOT" "$AIROOT/opt/consoleos/system-image.squashfs" -noappend -comp zstd -Xcompression-level 15
+$SUDO unsquashfs -s "$AIROOT/opt/consoleos/system-image.squashfs" >/dev/null
+echo "==> Prepared image: $(du -h "$AIROOT/opt/consoleos/system-image.squashfs" | cut -f1)"
 
 # --- services -------------------------------------------------------------
 SYS="$AIROOT/etc/systemd/system"; USR="$AIROOT/etc/systemd/user"
