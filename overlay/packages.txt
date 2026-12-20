@@ -64,3 +64,5 @@ wireless-regdb
 iw
 
 squashfs-tools
+
+parted
