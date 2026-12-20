@@ -78,7 +78,27 @@ A terminal-based installer remains available for debugging:
 
 **Back up important data before changing partitions.** The installer deploys a pre-built SquashFS system image, then configures the target filesystem and bootloader. It is designed to preserve existing partitions, but it has not yet passed a real hardware installation test. Test first in a VM using a GPT virtual disk with an existing partition and a separate 35 GiB or larger unallocated region. Do not proceed if the installer reports MBR, invalid GPT, or insufficient free space.
 
-## 4. Adding your Windows games from a flash drive
+## 4. Hexplay ID
+
+The launcher includes an optional Hexplay ID account screen under **Home > Account**.
+Players can register with an email address, password, display name, and optional username,
+confirm their email when prompted, sign in, request a password-reset email, and sign out.
+A successful sign-in displays the player's permanent `HX-XXXXXXXX` identifier.
+
+Hexplay ID uses the hosted Supabase Auth service over HTTPS. The client ships only the
+publishable API key; it never contains a service-role key. A refresh token is stored in
+the signed-in Linux user's home directory at
+`~/.local/share/hexplay/identity-session.json` with owner-only file permissions so the
+session can be restored after reboot. The installed system's `/home/console` directory
+lives on the target HDD/SSD, so this session survives power-off and reboot. Signing out
+removes the local session. If the network is unavailable, the account screen reports the
+connection problem and the launcher remains usable offline.
+
+The account is optional: Hexplay does not require an online account to boot, launch local
+games, or use the installed console. Cloud saves and cross-device synchronisation are not
+implemented yet.
+
+## 5. Adding your Windows games from a flash drive
 
 1. Plug the flash drive into the machine (VirtualBox: Devices > USB, tick your drive; USB 2 and 3 need the free Extension Pack).
 2. In ConsoleOS: **Settings > Add games**, open the drive, choose a game, press A. It copies the folder to `~/Games`
