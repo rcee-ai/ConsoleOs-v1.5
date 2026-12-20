@@ -26,6 +26,7 @@ Window {
         if (power.visible) power.handleKey(k)
         else if (screen === "settings") settings.handleKey(k)
         else if (screen === "installer") installer.handleKey(k)
+        else if (screen === "account") account.handleKey(k)
         else if (screen === "mygames" || screen === "media" || screen === "library") collection.handleKey(k)
         else home.handleKey(k)
     }
@@ -106,6 +107,7 @@ Window {
                 else backend.launch(item.gid)
             }
             onSettingsRequested: { settings.reset(); win.screen = "settings" }
+            onAccountRequested: { account.reset(); win.screen = "account" }
             onMessageRequested: (message) => toast.show(message)
             onSectionRequested: (sectionName) => { win.screen = sectionName; if (sectionName === "mygames") backend.refreshGames(); else backend.scanMedia() }
             onPowerRequested: power.open()
@@ -129,6 +131,16 @@ Window {
             onClosed: win.screen = "home"
         }
 
+
+        AccountScreen {
+            id: account
+            anchors { fill: parent; leftMargin: Theme.px(220); rightMargin: Theme.px(220); topMargin: Theme.px(120); bottomMargin: Theme.px(120) }
+            opacity: win.screen === "account" ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { NumberAnimation { duration: 220 } }
+            onClosed: win.screen = "home"
+        }
+
         InstallerScreen {
             id: installer
             anchors { fill: parent; topMargin: Theme.px(130); bottomMargin: Theme.px(120) }
@@ -141,7 +153,7 @@ Window {
         TopBar { anchors { left: parent.left; right: parent.right; top: parent.top } }
         HintBar {
             anchors { right: parent.right; rightMargin: Theme.px(80); bottom: parent.bottom; bottomMargin: Theme.px(36) }
-            hints: power.visible ? power.hints : (win.screen === "settings" ? settings.hints : win.screen === "installer" ? installer.hints : home.hints)
+            hints: power.visible ? power.hints : (win.screen === "settings" ? settings.hints : win.screen === "installer" ? installer.hints : win.screen === "account" ? account.hints : home.hints)
         }
 
         PowerMenu { id: power; onChosen: (act) => backend.power(act) }
