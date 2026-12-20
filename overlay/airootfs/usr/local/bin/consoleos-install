@@ -166,7 +166,6 @@ fi
 mkfs.ext4 -F -L hexplay "$ROOT" >/dev/null
 mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
-if ((UEFI)); then mkdir -p "$MNT/boot"; mount "$EFI" "$MNT/boot"; fi
 
 # --- deploy the prepared system image ---------------------------------------
 echo "==> Deploying the prepared Hexplay system image"
@@ -176,6 +175,7 @@ unsquashfs -f -d "$MNT" "$IMAGE"
     exit 1
 }
 if ((UEFI)); then
+    # Keep the image's kernel and initramfs, then mount the EFI system partition.
     mkdir -p /tmp/hexplay-boot
     cp -a "$MNT/boot/." /tmp/hexplay-boot/
     mkdir -p "$MNT/boot"

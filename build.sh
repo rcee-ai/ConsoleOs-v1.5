@@ -110,7 +110,10 @@ $SUDO mkdir -p "$IMAGE_ROOT/opt/consoleos"
 $SUDO cp -a launcher sounds "$IMAGE_ROOT/opt/consoleos/"
 $SUDO find "$IMAGE_ROOT/opt/consoleos" -name __pycache__ -prune -exec rm -rf {} +
 $SUDO chmod +x "$IMAGE_ROOT"/usr/local/bin/consoleos-* "$IMAGE_ROOT/usr/local/bin/hexplay-installer" "$IMAGE_ROOT/opt/consoleos/launcher/main.py"
-$SUDO mkdir -p "$IMAGE_ROOT/home/console"
+$SUDO mkdir -p "$IMAGE_ROOT/home/console" "$IMAGE_ROOT/etc/pacman.d"
+$SUDO cp "$PROFILE/pacman.conf" "$IMAGE_ROOT/etc/pacman.conf"
+echo 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' | $SUDO tee "$IMAGE_ROOT/etc/pacman.d/mirrorlist" >/dev/null
+$SUDO chmod 0440 "$IMAGE_ROOT/etc/sudoers.d/consoleos"
 $SUDO sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$IMAGE_ROOT/etc/locale.gen"
 $SUDO arch-chroot "$IMAGE_ROOT" locale-gen >/dev/null
 $SUDO ln -sf /usr/share/zoneinfo/UTC "$IMAGE_ROOT/etc/localtime"
