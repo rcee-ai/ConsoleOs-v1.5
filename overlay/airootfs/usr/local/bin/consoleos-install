@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Installs Hexplay into the largest existing unallocated GPT region. Existing partitions are preserved.
-# Requires a GPT disk with at least 32 GiB of contiguous free space. Needs internet.
+# Requires a GPT disk with at least 32 GiB of contiguous free space. Uses the prepared system image.
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Run as root."; exit 1; }
-PKGLIST=/opt/consoleos/install-packages.txt
-[[ -f $PKGLIST ]] || { echo "Missing $PKGLIST. Run this from the Hexplay live ISO."; exit 1; }
+IMAGE=/opt/consoleos/system-image.squashfs
+[[ -s $IMAGE ]] || { echo "Missing prepared Hexplay system image: $IMAGE"; exit 1; }
 MNT=/mnt/consoleos-target
 UEFI=0; [[ -d /sys/firmware/efi ]] && UEFI=1
 TARGET_ARG=""
@@ -21,14 +21,16 @@ trap cleanup EXIT
 echo "== Hexplay installer =="
 echo "Boot mode: $([[ $UEFI == 1 ]] && echo UEFI || echo 'BIOS (legacy)')"
 
-# --- internet -------------------------------------------------------------
-echo "Checking internet..."
-if ! curl -fsI --max-time 8 https://geo.mirror.pkgbuild.com >/dev/null; then
-    echo "No internet. Connect first (wired works automatically; for Wi-Fi run: nmtui), then run this again."
+# --- validate the prepared payload ------------------------------------------
+for cmd in unsquashfs; do
+    command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
+done
+echo "Validating the prepared Hexplay system image..."
+if ! unsquashfs -s "$IMAGE" >/tmp/hexplay-image-check.log 2>&1; then
+    cat /tmp/hexplay-image-check.log
+    echo "The prepared system image is damaged. No disk changes have been made."
     exit 1
 fi
-echo "Waiting for the package keyring to be ready..."
-for _ in $(seq 1 90); do systemctl is-active --quiet pacman-init.service && break; sleep 1; done
 
 # --- identify the live boot disk and eligible targets ----------------------
 boot_src="$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
@@ -105,21 +107,6 @@ done < <(swapon --noheadings --raw --output NAME 2>/dev/null || true)
 disk_bytes="$(blockdev --getsize64 "$DISK")"
 (( disk_bytes >= 32 * 1024 * 1024 * 1024 )) || { echo "Disk is smaller than the 32 GiB minimum."; exit 1; }
 
-mapfile -t PKGS < "$PKGLIST"
-(("${#PKGS[@]}" > 0)) || { echo "The installation package list is empty."; exit 1; }
-echo "Refreshing package databases from the configured Arch repositories..."
-if ! pacman --config /opt/consoleos/pacman.conf -Sy --noconfirm >/tmp/hexplay-package-sync.log 2>&1; then
-    cat /tmp/hexplay-package-sync.log
-    echo "Could not refresh package databases. The disk has NOT been modified."
-    exit 1
-fi
-echo "Checking that all target packages are available before erasing anything..."
-if ! pacman --config /opt/consoleos/pacman.conf -Sp --noconfirm "${PKGS[@]}" >/tmp/hexplay-package-preflight.log 2>&1; then
-    cat /tmp/hexplay-package-preflight.log
-    echo "Package preflight failed. The disk has NOT been modified."
-    exit 1
-fi
-
 # --- allocate only in existing unallocated space ---------------------------
 # Never erase signatures or recreate the partition table. This installer accepts
 # GPT only; converting an MBR disk automatically would risk existing partitions.
@@ -181,41 +168,34 @@ mkdir -p "$MNT"
 mount "$ROOT" "$MNT"
 if ((UEFI)); then mkdir -p "$MNT/boot"; mount "$EFI" "$MNT/boot"; fi
 
-# --- install packages ---------------------------------------------------------
-echo "== Downloading and installing packages (this takes a while)"
-pacstrap -C /opt/consoleos/pacman.conf -K "$MNT" "${PKGS[@]}"
-cp /opt/consoleos/pacman.conf "$MNT/etc/pacman.conf"
-cp /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
+# --- deploy the prepared system image ---------------------------------------
+echo "==> Deploying the prepared Hexplay system image"
+unsquashfs -f -d "$MNT" "$IMAGE"
+[[ -x "$MNT/usr/local/bin/consoleos-session" && -d "$MNT/opt/consoleos/launcher" ]] || {
+    echo "The prepared image is missing required Hexplay system files. Stop and inspect the image."
+    exit 1
+}
+if ((UEFI)); then
+    mkdir -p /tmp/hexplay-boot
+    cp -a "$MNT/boot/." /tmp/hexplay-boot/
+    mkdir -p "$MNT/boot"
+    mount "$EFI" "$MNT/boot"
+    cp -a /tmp/hexplay-boot/. "$MNT/boot/"
+    rm -rf /tmp/hexplay-boot
+fi
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
-sed -i 's/\brelatime\b/noatime/' "$MNT/etc/fstab"
-
-# --- Hexplay files (the same ones the live ISO uses) ------------------------
-echo "== Installing the console UI"
-cp -a /opt/consoleos "$MNT/opt/"
-rm -f "$MNT/opt/consoleos/install-packages.txt"
-while read -r f; do
-    mkdir -p "$MNT/$(dirname "$f")"
-    cp -a "/$f" "$MNT/$f"
-done < /opt/consoleos/system-files.txt
-rm -f "$MNT/opt/consoleos/system-files.txt"
-chmod 0440 "$MNT/etc/sudoers.d/consoleos"
-mkdir -p "$MNT/home/console"
+sed -i 's/\\brelatime\\b/noatime/' "$MNT/etc/fstab"
 
 # --- system settings ----------------------------------------------------------
 echo "== Configuring"
 arch-chroot "$MNT" ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' "$MNT/etc/locale.gen"
-arch-chroot "$MNT" locale-gen >/dev/null
-echo "LANG=en_US.UTF-8" > "$MNT/etc/locale.conf"
-echo "KEYMAP=us" > "$MNT/etc/vconsole.conf"
 if [[ -n "$ROOTPW" ]]; then
     echo "root:$ROOTPW" | arch-chroot "$MNT" chpasswd
 else
     arch-chroot "$MNT" passwd -l root >/dev/null
 fi
-arch-chroot "$MNT" systemctl enable NetworkManager.service bluetooth.service earlyoom.service nftables.service fstrim.timer >/dev/null 2>&1
 [[ -n $CC ]] && echo "options cfg80211 ieee80211_regdom=$CC" > "$MNT/etc/modprobe.d/cfg80211.conf"
-arch-chroot "$MNT" systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1
 
 # --- bootloader ---------------------------------------------------------------
 echo "== Installing the bootloader"
