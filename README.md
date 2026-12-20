@@ -60,7 +60,7 @@ The recommended method is the controller-operated **Install Hexplay** option on 
 1. Boot the ISO and choose **Install Hexplay**.
 2. Select the internal HDD or SSD. USB/removable drives, the live boot drive, mounted drives, and disks smaller than 32 GiB are excluded.
 3. Review the selected drive and confirm. Hexplay uses the largest contiguous unallocated region; existing partitions are preserved.
-4. Keep the machine connected to the internet while Hexplay installs the system and bootloader.
+4. The prepared Hexplay system image is deployed locally. An internet connection is not required to install the operating system.
 5. When installation completes, shut down, remove the USB stick / ISO, then start the computer.
 
 The graphical installer passes the exact selected device path to the installer, which validates it again before partitioning. The target must use GPT and contain one contiguous unallocated region large enough for a 512 MiB EFI partition (UEFI) or 1 MiB BIOS-boot partition (Legacy BIOS), plus at least 30 GiB for Hexplay. It adds partitions only inside that free region and formats only the new Hexplay partitions. MBR disks, damaged GPT layouts, and insufficient free space are rejected without automatic conversion. It locks the root account on this graphical install; use the live USB for recovery and maintenance that requires a root shell.
@@ -73,11 +73,10 @@ A terminal-based installer remains available for debugging:
    ```
    consoleos-install
    ```
-4. Pick the disk, type its name to confirm, choose a root password. It downloads about 2 to 3 GB, so it needs internet
-   (a VM's network works automatically; for Wi-Fi run `nmtui` first).
+4. Pick the disk, type its name to confirm, choose a root password. It deploys the prepared system image from the USB, so internet is not required for the operating-system installation.
 5. When it says Done: remove the ISO (VirtualBox: Devices > Optical Drives > Remove disk from virtual drive), then type `reboot`.
 
-**Back up important data before changing partitions.** The installer is designed to preserve existing partitions, but it has not yet passed a real hardware installation test. Test first in a VM using a GPT virtual disk with an existing partition and a separate 35 GiB or larger unallocated region. Do not proceed if the installer reports MBR, invalid GPT, or insufficient free space.
+**Back up important data before changing partitions.** The installer deploys a pre-built SquashFS system image, then configures the target filesystem and bootloader. It is designed to preserve existing partitions, but it has not yet passed a real hardware installation test. Test first in a VM using a GPT virtual disk with an existing partition and a separate 35 GiB or larger unallocated region. Do not proceed if the installer reports MBR, invalid GPT, or insufficient free space.
 
 ## 4. Adding your Windows games from a flash drive
 
