@@ -7,7 +7,7 @@ Item {
     property int navIndex: 1
     property bool navFocus: false
     readonly property var current: items.length > 0 ? items[Math.min(currentIndex, items.length - 1)] : null
-    readonly property var tabs: ["Store", "My games", "Media", "Library", "Settings"]
+    readonly property var tabs: ["Store", "My games", "Media", "Library", "Settings", "Account"]
     readonly property var hints: navFocus
         ? [{ b: "A", t: "Open" }, { b: "B", t: "Back to games" }]
         : [{ b: "A", t: "Play" }, { b: "Start", t: "Power" }, { b: "Up", t: "Navigation" }]
@@ -16,6 +16,7 @@ Item {
     signal activated(var item)
     signal powerRequested()
     signal settingsRequested()
+    signal accountRequested()
     signal messageRequested(string message)
     signal sectionRequested(string section)
 
@@ -27,6 +28,7 @@ Item {
     }
     function openTab() {
         if (navIndex === 4) { Sfx.select(); settingsRequested() }
+        else if (navIndex === 5) { Sfx.select(); accountRequested() }
         else if (navIndex === 0) { Sfx.select(); messageRequested("Hexplay Store is coming in a future update.") }
         else { Sfx.select(); sectionRequested(navIndex === 1 ? "mygames" : navIndex === 2 ? "media" : "library") }
     }
