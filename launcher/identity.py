@@ -14,8 +14,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Property, Signal, Slot
 
-SUPABASE_URL = "https://jmcrhtyiqqvbltsbvnzf.supabase.co"
-SUPABASE_KEY = "sb_publishable_UK9qU77zO4bNcCace8iZow_iQW8pBy0"
+from config import SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY
+
+SUPABASE_KEY = SUPABASE_PUBLISHABLE_KEY
 
 
 class HexplayIdentity(QObject):
@@ -118,7 +119,7 @@ class HexplayIdentity(QObject):
             self._result.emit({"kind": "session", "data": data})
             self._load_profile(data)
         except Exception as exc:
-            self._result.emit({"kind": "error", "message": str(exc), "clear": True})
+            self._result.emit({"kind": "error", "message": str(exc)})
 
     def _load_profile(self, session):
         try:
@@ -187,6 +188,11 @@ class HexplayIdentity(QObject):
         self._set_busy(True)
         threading.Thread(target=worker, args=args, daemon=True).start()
 
+    @Slot()
+    def resume(self):
+        if not self._busy and not self._signed_in:
+            self._restore_session()
+
     @Slot(str, str, str, str)
     def signUp(self, email, password, display_name, username):
         email, display_name, username = email.strip(), display_name.strip(), username.strip().lower()
@@ -212,7 +218,7 @@ class HexplayIdentity(QObject):
         try:
             data = self._request("/auth/v1/signup", {
                 "email": email, "password": password,
-                "data": {"display_name": display_name},
+                "data": {"display_name": display_name, "username": username},
             })
             session = data.get("session")
             if not session and data.get("access_token"):
@@ -230,12 +236,13 @@ class HexplayIdentity(QObject):
         try:
             token = session.get("access_token", "")
             uid = (session.get("user") or {}).get("id", "")
+            profile_update = {"display_name": display_name}
             if username:
-                self._request(
-                    "/rest/v1/hexplay_profiles?id=eq." + uid,
-                    {"username": username, "display_name": display_name},
-                    token=token, method="PATCH",
-                )
+                profile_update["username"] = username
+            self._request(
+                "/rest/v1/hexplay_profiles?id=eq." + uid,
+                profile_update, token=token, method="PATCH",
+            )
             self._load_profile(session)
         except Exception as exc:
             self._result.emit({"kind": "error", "message": str(exc)})
