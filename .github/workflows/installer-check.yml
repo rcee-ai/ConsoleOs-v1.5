@@ -21,7 +21,8 @@ jobs:
       - name: Assert installer safety invariants
         run: |
           ! grep -Eq 'wipefs[[:space:]]+-af[[:space:]]+"\$DISK"|sgdisk[[:space:]]+-Zo[[:space:]]+"\$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
-          grep -Fq 'pacman -Sp --noconfirm --config /opt/consoleos/pacman.conf' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'unsquashfs -f -d "$MNT" "$IMAGE"' overlay/airootfs/usr/local/bin/consoleos-install
+          grep -Fq 'Validating the prepared Hexplay system image' overlay/airootfs/usr/local/bin/consoleos-install
           grep -Fq 'sgdisk -F "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
           grep -Fq 'sgdisk -E "$DISK"' overlay/airootfs/usr/local/bin/consoleos-install
           grep -Fq -- '--legacy-bios' build.sh
