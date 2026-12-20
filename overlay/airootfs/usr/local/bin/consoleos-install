@@ -184,7 +184,7 @@ if ((UEFI)); then
     rm -rf /tmp/hexplay-boot
 fi
 genfstab -U "$MNT" >> "$MNT/etc/fstab"
-sed -i 's/\\brelatime\\b/noatime/' "$MNT/etc/fstab"
+sed -i 's/relatime/noatime/g' "$MNT/etc/fstab"
 
 # --- system settings ----------------------------------------------------------
 echo "== Configuring"
