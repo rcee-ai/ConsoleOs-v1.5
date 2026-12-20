@@ -89,7 +89,7 @@ read -rp "Your country code for Wi-Fi (2 letters, e.g. US, GB, ZA; blank to skip
 CC="${CC^^}"; [[ -z $CC || $CC =~ ^[A-Z]{2}$ ]] || { echo "Country code must be 2 letters."; exit 1; }
 
 # --- preflight checks: do not touch the disk until every check passes -------
-for cmd in lsblk findmnt swapon sgdisk blkid partprobe udevadm blockdev mkfs.ext4 mkfs.fat pacstrap genfstab arch-chroot grub-install grub-mkconfig pacman; do
+for cmd in lsblk findmnt swapon sgdisk blkid partprobe udevadm blockdev mkfs.ext4 mkfs.fat unsquashfs genfstab arch-chroot grub-install grub-mkconfig; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Required installer command is missing: $cmd"; exit 1; }
 done
 if lsblk -nrpo MOUNTPOINT "$DISK" | grep -qE '.+'; then
